@@ -4,11 +4,24 @@ from copy import deepcopy
 import subprocess
 import unittest
 from pathlib import Path
-from solver.background_normal import create_normal, normal
+from solver.background_normal import create_normal, normal, rank
 
 HERE=Path(__file__).parent
 
 class BackgroundParityTests(unittest.IsolatedAsyncioTestCase):
+    def test_staffing_target_rank_matches_local_browser(self):
+        # 不足 → 超過 → 残業合計。残業を増やすだけの候補は採用しない。
+        candidates = [
+            {'staffingShortfallTotal': shortage, 'allocation': {
+                'staffingTargetFirst': True, 'surplusTotal': surplus, 'overtimeTotal': overtime}}
+            for shortage, surplus, overtime in ((0, 0, 30), (0, 0, 31), (0, 2, 27), (1, 0, 0))]
+        ranks = [rank(candidate) for candidate in candidates]
+        script = ('const flow=require("./public/creation-workflow.js");'
+                  'console.log(JSON.stringify(' + json.dumps(candidates) + '.map(flow.rank)))')
+        browser_ranks = json.loads(subprocess.check_output(['node', '-e', script], cwd=HERE.parent.parent))
+        self.assertEqual(browser_ranks, ranks)
+        self.assertTrue(all(a < b for a, b in zip(ranks, ranks[1:])))
+
     async def test_new_arrangement_exceptions_match_browser_and_keep_better_candidate(self):
         base = {'status': 'FEASIBLE', 'seconds': 1, 'allocation': {'overtimeTotal': 0}}
         for field in ('isolatedWorkExceptions', 'restStreakExceptions'):

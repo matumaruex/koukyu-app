@@ -75,6 +75,9 @@ def normalize(raw):
     if type(p['partWeeklyLimit']) is not bool:
         raise ValueError('partWeeklyLimit must be boolean.')
     # 通常画面が自動で指定する。旧API・旧表の評価は、項目がなければ従来どおり。
+    p.setdefault('staffingTargetFirst', False)
+    if type(p['staffingTargetFirst']) is not bool:
+        raise ValueError('staffingTargetFirst must be boolean.')
     p.setdefault('nightDistribution', False)
     if type(p['nightDistribution']) is not bool:
         raise ValueError('nightDistribution must be boolean.')

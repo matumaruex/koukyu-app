@@ -1,10 +1,11 @@
-"""条件 → 残業合計 → 残業回数差 → 配置の順に改善する。
+"""条件 → 必要人数の超過と残業合計 → 残業回数差 → 配置の順に改善する。
 各段階は、最少と証明できたとき、または一定時間良くならなかったときに次の段階へ進む。
 証明を待ち続けて次の段階に届かない、時間で区切って良くなっている途中で打ち切る、の両方を避けるため。
 60秒ずつの呼び出しに分けても続きから再開できるよう、段階と「最後に良くなってからの秒数」を返す。"""
 import threading
 import time
 from ortools.sat.python import cp_model
+from .input_data import OVERTIME_MONTHLY_LIMIT
 from .allocation import metrics, quality_value
 from .overtime_preference import arithmetic_proven
 
@@ -39,7 +40,7 @@ class Progress(cp_model.CpSolverSolutionCallback):
 
 
 def search(model, p, *, seconds, priority, objective, overtime, new_solver,
-           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None):
+           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None):
     limits = dict(IDLE_SECONDS, **(idle_seconds or {}))
     start = time.monotonic()
     resume = resume or {}
@@ -53,7 +54,11 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
     idle = float(resume.get('idle', 0))
     pending = None
     priority_bound = lower_bound = last_quality_improvement = None
-    exprs = {'conditions': priority, 'overtime': overtime,
+    # 超過1人分の改善を、全員の月間残業を足しても逆転できないようにする。
+    # 同じ値なら超過と残業合計の両方が一致するため、続きの証明にも使える。
+    surplus_unit = OVERTIME_MONTHLY_LIMIT * len(p['staff']) + 1 if surplus is not None else 0
+    staffing_and_overtime = overtime if surplus is None else surplus * surplus_unit + overtime
+    exprs = {'conditions': priority, 'overtime': staffing_and_overtime,
              'overtime_fairness': overtime_spread, 'placement': objective}
 
     def remaining():
@@ -66,7 +71,8 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         if name == 'conditions':
             return priority_of(a)
         if name == 'overtime':
-            return metrics(p, a)['overtimeTotal']
+            current = metrics(p, a)
+            return current.get('surplusTotal', 0) * surplus_unit + current['overtimeTotal']
         if name == 'overtime_fairness':
             # 出勤できる日数で換算した回数の差（計算の式 overtime_spread と同じ値）。
             return metrics(p, a)['overtimeBalance']
@@ -174,13 +180,14 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
             # 候補の採用時には rank で上位条件と総合評価を検査する。
             if name == 'placement':
                 model.add(objective <= quality_value(p, candidate))
-            # 公平化や配置のために残業合計を増やさない。通信をまたいでも維持する。
+            # 公平化や配置でも、人数超過と残業合計の評価を維持する。通信をまたいでも維持する。
             current = metrics(p, candidate)
-            model.add(overtime <= current['overtimeTotal'])
+            target_value = current.get('surplusTotal', 0) * surplus_unit + current['overtimeTotal']
+            model.add(staffing_and_overtime <= target_value)
             if proven.get('overtime') or name in ('overtime_fairness', 'placement'):
                 # 公平化では、ここまでに得た合計を固定して配分だけを探す。
                 # 合計の最少証明とは別。未証明の合計削減は残業段階で扱う。
-                model.add(overtime == current['overtimeTotal'])
+                model.add(staffing_and_overtime == target_value)
                 if name == 'overtime_fairness' and overtime_spread is not None:
                     model.add(overtime_spread >= current['overtimeIdealBalance'])
         progress, stalled = run(name, expression, idle)

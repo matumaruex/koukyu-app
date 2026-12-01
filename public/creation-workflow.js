@@ -3,7 +3,10 @@
 // 1回の通信は60秒以内。サーバーが「まだ良くなっている段階がある」と返す間は、続きから自動で呼び直す。
 // 各段階は、最少と証明できたか一定時間良くならなかったときに次へ進み、すべて終われば完了。1回の探索は最大8分。新規作成では、その表から追加改善を1回行う。
 const BASE_SECONDS=60,MAX_SECONDS=480;
-function rank(r){const m=r.allocation||{};return [r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,m.overtimeTotal||0,m.overtimeBalance??m.overtimeSpread??0,m.surplusTotal||0,-(m.commonExtraDaysOff||0),m.minor||0];}
+function rank(r){const m=r.allocation||{};
+ const ot=m.overtimeTotal||0,balance=m.overtimeBalance??m.overtimeSpread??0,surplus=m.surplusTotal||0;
+ const allocationOrder=m.staffingTargetFirst?[surplus,ot,balance]:[ot,balance,surplus];
+ return [r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),m.minor||0];}
 function compareRanks(x,y){for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]-y[i];return 0;}
 function compare(a,b){const quality=compareRanks(rank(a),rank(b));if(quality)return quality;
  // 同じ品質なら、既に確認できた最少証明を時間切れの応答で失わない。
