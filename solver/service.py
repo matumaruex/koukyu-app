@@ -91,11 +91,15 @@ def dispatch(payload, *, _deadline=None):
 def initial_rank(raw, p, rows):
     # 手編集した表・旧保存表にも、現在の条件で採点した比較元を用意する。
     from .allocation import metrics
+    from .ab_distribution import penalty
     from .background_normal import rank
     from .validator import exception_count, rest_exception_count
     from .overtime_cycles import report as cycle_report
     errors = validate(raw, rows)
     by_code = {e['code']: e for e in errors}
+    allocation = metrics(p, rows)
+    if p['abDistribution']:
+        allocation['abDistributionPenalty'] = penalty(p, rows)
     return rank({
         'restExceptionCount': rest_exception_count(errors),
         'exceptionCount': exception_count(p, errors),
@@ -107,14 +111,14 @@ def initial_rank(raw, p, rows):
         'nightShortfallTotal': sum(e['required'] - e['actual'] for e in errors if e['code'] == 'night_coverage'),
         'overtimeCycleExcess': (cycle_report(p, rows) or {}).get('excess', 0),
         'nightRestPreferences': report(p, rows),
-        'allocation': metrics(p, rows),
+        'allocation': allocation,
     })
 
 
 def check_resume(value, quality_first):
     if value is None:
         return None
-    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst'}:
+    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution'}:
         raise ValueError('resume の形式を確認してください。')
     if value.get('stage') not in STAGES:
         raise ValueError('resume.stage を確認してください。')
@@ -130,6 +134,8 @@ def check_resume(value, quality_first):
                    or any(v is not None and (type(v) is not int or v < 0) for v in values)
                    for name, values in proof_values.items())):
         raise ValueError('resume.proofValues を確認してください。')
+    if 'abDistribution' in value and type(value['abDistribution']) is not bool:
+        raise ValueError('resume.abDistribution を確認してください。')
     if 'staffingTargetFirst' in value and type(value['staffingTargetFirst']) is not bool:
         raise ValueError('resume.staffingTargetFirst を確認してください。')
     extra = value.get('preservedCommonExtraDaysOff')
@@ -158,6 +164,7 @@ def check_resume(value, quality_first):
         raise ValueError('resume.restStreakPolicy を確認してください。')
     return {'stage': value['stage'], 'idle': float(idle), 'proven': dict(proven),
             'proofValues': {name: list(values) for name, values in proof_values.items()},
+            **({'abDistribution': True} if value.get('abDistribution') else {}),
             **({'staffingTargetFirst': True} if value.get('staffingTargetFirst') else {}),
             **({'restBalancePolicy': policy} if policy is not None else {}),
             **({'nightDistributionPolicy': distribution_policy} if distribution_policy is not None else {}),

@@ -9,7 +9,8 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
-from .allocation import POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
+from . import ab_distribution
+from .allocation import POLICY, STAFFING_POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
 from .night_preferences import report as preference_report
 from .night_distribution import build as distribution_build, report as distribution_report, POLICY as DISTRIBUTION_POLICY
 from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY
@@ -135,7 +136,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if resume is not None and resume.get('historyPolicy') != p['historyPolicy']:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
 
-    if resume is not None and resume.get('staffingTargetFirst', False) != p['staffingTargetFirst']:
+    if resume is not None and (resume.get('staffingTargetFirst', False) != p['staffingTargetFirst']
+                                   or resume.get('abDistribution', False) != p['abDistribution']):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
 
     isolated_policy = ISOLATED_POLICY if any(st['avoidIsolatedWork'] for st in p['staff']) else None
@@ -169,6 +171,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表が現在の条件に合いません。'], 'validationErrors': errors}
         initial_assignments = {sid: {str(d): k for d, k in row.items()} for sid, row in initial_assignments.items()}
     requested_seconds = seconds
+    ab_seconds = min(1.0, seconds * 0.02) if p['abDistribution'] and optimize and not relax_wishes else 0
+    seconds -= ab_seconds
     model = cp_model.CpModel()
     # おまかせ経路だけで使う。通常の計算・署名・優先順位は従来どおり。
     holiday_plan = _holiday_plan.bind(model, p) if _holiday_plan is not None else None
@@ -901,6 +905,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                                         idle_seconds={'placement': 120} if improvement_pass else None)
         if quality_result['info'].get('resume') is not None:
             quality_result['info']['resume']['preservedCommonExtraDaysOff'] = preserved_extra
+            if p['abDistribution']:
+                quality_result['info']['resume']['abDistribution'] = True
             if p['staffingTargetFirst']:
                 quality_result['info']['resume']['staffingTargetFirst'] = True
             if p['restCountBalance']:
@@ -1026,6 +1032,14 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         result['explanation'] = '時間内に成立する表を確認できませんでした。不可能と判定したわけではありません。'
         return result
     assignments = initial_assignments if keep_previous else phase_candidate if phase_candidate is not None else extract(solver)
+    if ab_seconds:
+        started = time.monotonic()
+        budget = ab_seconds if _deadline is None else min(ab_seconds, _deadline - started)
+        refined = ab_distribution.polish(p, assignments, budget)
+        result['seconds'] = round(result['seconds'] + time.monotonic() - started, 3)
+        if refined is not assignments and result.pop('previousKept', False):
+            result.pop('explanation', None)
+        assignments = refined
     preferences = preference_report(p, assignments)
     if has_priority and not keep_previous and len(preferences['unmet']) != (priority_value // preference_weight) % (len(preference_misses) + 1):
         return {'status': 'VALIDATION_FAILED', 'errors': ['希望休の確認結果が計算と一致しません。']}
@@ -1132,8 +1146,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     compared_values = [extras[sid] for sid in compared]
     spread = max(compared_values) - min(compared_values) if compared_values else 0
     result['fairness'] = {'extraDaysOff': extras, 'comparedStaff': compared, 'excludedStaff': excluded_off_staff, 'spread': spread, 'limit': p['maxExtraOffSpread'], 'spreadProvenOptimal': spread == 0, 'provenOptimal': optimize and status == cp_model.OPTIMAL}
-    result['optimizationPolicy'] = POLICY if p['staffingTargetFirst'] else LEGACY_POLICY
+    result['optimizationPolicy'] = POLICY if p['abDistribution'] else STAFFING_POLICY if p['staffingTargetFirst'] else LEGACY_POLICY
     result['allocation'] = metrics(p, assignments)
+    if p['abDistribution']:
+        result['allocation']['abDistributionPenalty'] = ab_distribution.penalty(p, assignments)
     if p['nightDistribution']:
         result['nightDistribution'] = distribution_report(p, assignments)
     if p['overtimeDistribution']:
@@ -1215,7 +1231,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                             + result.get('overtimeCycleExcess', 0) * cycle_weight
                             + len(preferences['unmet']) * preference_weight
                             + (result['allocation']['nightSpread'] if balance_nights else 0))
-            result['improved'] = repaired_initial or (initial_priority, old_quality) > (new_priority, result['objective'])
+            old_score = (initial_priority, old_quality)
+            new_score = (new_priority, result['objective'])
+            if p['abDistribution'] and old_score == new_score:
+                old_score += (ab_distribution.penalty(p, initial_assignments),)
+                new_score += (result['allocation']['abDistributionPenalty'],)
+            result['improved'] = repaired_initial or old_score > new_score
     return result
 
 
