@@ -141,7 +141,8 @@ class OvertimeDistributionTests(unittest.TestCase):
                    'staff': [{'id': f's{i}', 'type': 'full', 'nightShiftType': 'all', 'canOvertime': True,
                               'monthlyDaysOff': 9, 'overtimePreference': i % 3} for i in range(40)],
                    'requests': {f's{i}': list(range(1, leave + 1)) for i in range(0, 40, 2)}}
-            self.assertLess(weights(normalize(raw))[1] * 16, 2 ** 63 - 1)
+            for target_first in (False, True):
+                self.assertLess(weights(normalize(dict(raw, staffingTargetFirst=target_first)))[1] * 16, 2 ** 63 - 1)
 
 
 if __name__ == '__main__':

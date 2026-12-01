@@ -4,7 +4,8 @@ from .overtime_preference import offsets, score_bounds, ideal_balance as ideal_b
 from .night_distribution import bound as distribution_bound, report as distribution_report, WEIGHT as DISTRIBUTION_WEIGHT
 from .overtime_distribution import bound as overtime_distribution_bound, report as overtime_distribution_report, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 
-POLICY = 'quality-first-19'
+POLICY = 'quality-first-20'
+LEGACY_POLICY = 'quality-first-19'
 CHECKPOINTS = (420, 600, 1065)
 
 
@@ -76,14 +77,18 @@ def weights(p):
     # 残業回数差は、出勤できる日数で換算した回数の差。普通の月は3.25と同じく上限6。
     # 比率・歓迎・夜勤と残業の分散を含む40人・31日の64bit上限は回帰テストでも確認する。
     balance_bound = overtime_balance_bound(p) if 'days' in p and all('id' in st for st in p['staff']) else 6
-    # 残業合計 → 残業回数差 → 人数超過 → 追加公休 → 細部。
+    # 旧入力は残業合計と配分を先に比較する。通常画面では人数超過を先にする。
     bounds = (6 * k, balance_bound, 3 * k * n, n, minor_bound)
+    if p.get('staffingTargetFirst'):
+        bounds = (3 * k * n, 6 * k, balance_bound, n, minor_bound)
     result, lower = [], 0
     for bound in reversed(bounds):
         result.append(lower + 1)
         lower += bound * (lower + 1)
     w = tuple(reversed(result))
     # 呼び出し側の項の並び（合計・超過・差・公休・細部）は維持する。
+    if p.get('staffingTargetFirst'):
+        return (w[1], w[0], w[2], w[3], w[4]), lower + 1
     return (w[0], w[2], w[1], w[3], w[4]), lower + 1
 
 
@@ -146,6 +151,7 @@ def metrics(p, assignments):
             **({'nightDistributionPenalty': distribution['penalty']} if p.get('nightDistribution') else {}),
             **({'overtimeDistributionPenalty': overtime_distribution['penalty']} if p.get('overtimeDistribution') else {}),
             'surplusTotal': surplus,
+            **({'staffingTargetFirst': True} if p.get('staffingTargetFirst') else {}),
             'commonExtraDaysOff': common, 'extraOffSpread': spread,
             'nightSpread': night_spread, 'abRatioBalance': ab, 'minor': minor}
 

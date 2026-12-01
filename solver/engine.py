@@ -9,7 +9,7 @@ from pathlib import Path
 from ortools.sat.python import cp_model
 from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
-from .allocation import POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
+from .allocation import POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
 from .night_preferences import report as preference_report
 from .night_distribution import build as distribution_build, report as distribution_report, POLICY as DISTRIBUTION_POLICY
 from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY
@@ -19,7 +19,7 @@ from .rest_streak import candidate_ends as streak_ends, count as streak_count, P
 from .rest_blocks import report as rest_report, user_fixed_off, balance_report as rest_balance_report
 from .overtime_cycles import eligible as cycle_eligible, carry_in, report as overtime_cycle_report
 from .night_remainder import plan as night_remainder_plan, report as night_remainder_report, max_nights
-from .overtime_preference import offsets, score_bounds, active as preference_active, arithmetic_proven, POLICY as PREFERENCE_POLICY
+from .overtime_preference import offsets, score_bounds, active as preference_active, arithmetic_proven
 
 
 # 連休なしの最少回数を確かめる計算の上限（1回の通信ごと）。確かめられなければ例外のある表は出さない。
@@ -133,6 +133,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('historyPolicy') != p['historyPolicy']:
+        resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
+
+    if resume is not None and resume.get('staffingTargetFirst', False) != p['staffingTargetFirst']:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
 
     isolated_policy = ISOLATED_POLICY if any(st['avoidIsolatedWork'] for st in p['staff']) else None
@@ -891,12 +894,15 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if quality_first:
         quality_result = quality_search(model, p, seconds=seconds, priority=priority if has_priority else None,
                                         objective=objective, overtime=sum(overtime_totals),
+                                        surplus=sum(surpluses) if p['staffingTargetFirst'] else None,
                                         overtime_spread=overtime_range if overtime_scaled else None,
                                         new_solver=new_solver, extract=extract, priority_of=priority_of,
                                         initial_assignments=initial_assignments, resume=resume,
                                         idle_seconds={'placement': 120} if improvement_pass else None)
         if quality_result['info'].get('resume') is not None:
             quality_result['info']['resume']['preservedCommonExtraDaysOff'] = preserved_extra
+            if p['staffingTargetFirst']:
+                quality_result['info']['resume']['staffingTargetFirst'] = True
             if p['restCountBalance']:
                 quality_result['info']['resume']['restBalancePolicy'] = 'actual-rest-1'
             if p['nightDistribution']:
@@ -1126,7 +1132,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     compared_values = [extras[sid] for sid in compared]
     spread = max(compared_values) - min(compared_values) if compared_values else 0
     result['fairness'] = {'extraDaysOff': extras, 'comparedStaff': compared, 'excludedStaff': excluded_off_staff, 'spread': spread, 'limit': p['maxExtraOffSpread'], 'spreadProvenOptimal': spread == 0, 'provenOptimal': optimize and status == cp_model.OPTIMAL}
-    result['optimizationPolicy'] = PREFERENCE_POLICY if preference_active(p) else POLICY
+    result['optimizationPolicy'] = POLICY if p['staffingTargetFirst'] else LEGACY_POLICY
     result['allocation'] = metrics(p, assignments)
     if p['nightDistribution']:
         result['nightDistribution'] = distribution_report(p, assignments)
@@ -1153,7 +1159,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         # 出勤できる日数が少なく、比率で比べた人（出勤できる日数・普通の日数・A残の上限）。
         'proportionalStaff': {sid: {'availableDays': v['available'], 'normalDays': v['normal'], 'cap': v['cap']}
                               for sid, v in profiles.items() if v['proportional']},
-        'scope': 'FIXED_STAFFING_NIGHT_REST_NIGHT_BALANCE_AND_OVERTIME_TOTAL',
+        'scope': ('FIXED_STAFFING_NIGHT_REST_NIGHT_BALANCE_SURPLUS_AND_OVERTIME_TOTAL'
+                  if p['staffingTargetFirst'] else 'FIXED_STAFFING_NIGHT_REST_NIGHT_BALANCE_AND_OVERTIME_TOTAL'),
         'reason': 'balanced' if arithmetic else 'constraints' if spread_proven else 'not_proven',
     }
     if preference_active(p):
@@ -1162,7 +1169,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             preferenceByStaff={st['id']: st['overtimePreference'] for st in p['staff'] if st['id'] in ot_counts},
             idealBalance=allocation['overtimeIdealBalance'])
     if has_priority:
-        result['allocation']['minimumOvertimeScope'] = 'WITH_FIXED_STAFFING_NIGHT_REST_AND_NIGHT_BALANCE'
+        result['allocation']['minimumOvertimeScope'] = ('WITH_FIXED_STAFFING_NIGHT_REST_NIGHT_BALANCE_AND_SURPLUS'
+                                                       if p['staffingTargetFirst'] else 'WITH_FIXED_STAFFING_NIGHT_REST_AND_NIGHT_BALANCE')
     result['allocation']['preservedCommonExtraDaysOff'] = preserved_extra
     if not preference_misses and result.get('staffingShortfallTotal', 0) < initial_shortage:
         preserved_night_spread = None

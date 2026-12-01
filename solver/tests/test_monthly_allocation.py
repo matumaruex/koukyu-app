@@ -1,7 +1,7 @@
 """月を跨ぐ配置の交換、残業の優先順位、前の表と証明の扱いを検査する。"""
 import unittest
 from copy import deepcopy
-from solver.allocation import metrics, weights, POLICY
+from solver.allocation import metrics, weights, LEGACY_POLICY, POLICY
 from solver.engine import solve, quality_value
 from solver.input_data import normalize
 from solver.validator import validate
@@ -42,6 +42,31 @@ class MonthlyAllocationTests(unittest.TestCase):
         cls.result = solve(cls.raw, seconds=5, initial_assignments=cls.before)
         assert cls.result['status'] == 'OPTIMAL', cls.result
 
+    def test_daily_staffing_target_can_require_more_overtime(self):
+        # 夜勤と明けで毎日 朝1・昼0・夕1。8日だけ朝夕に各1人を足す。
+        # AとBを1人ずつ入れると昼が2人。A残1人なら昼も指定の1人になる。
+        raw, prior = exchange_fixture()
+        for sid in ('s0', 's1', 's2', 's3'):
+            prior[sid] = dict.fromkeys(prior[sid], 'off')
+        prior['s0']['8'], prior['s1']['8'] = 'early', 'late'
+        raw.update(requiredStaff=[1, 0, 1], dailyRequiredStaff={'8': [2, 1, 2]},
+                   fairnessExcludedStaff=list(prior), locked=deepcopy(prior))
+        for st in raw['staff']:
+            st['monthlyDaysOff'] = 0
+        for sid in ('s0', 's1'):
+            del raw['locked'][sid]['8']
+        self.assertEqual(validate(raw, prior), [])
+        for target_first, expected in ((False, (1, 0)), (True, (0, 1))):
+            with self.subTest(target_first=target_first):
+                raw['staffingTargetFirst'] = target_first
+                result = solve(raw, seconds=5, quality_first=True, initial_assignments=prior)
+                self.assertEqual(result['status'], 'OPTIMAL')
+                self.assertEqual(validate(raw, result['assignments']), [])
+                allocation = result['allocation']
+                self.assertEqual((allocation['surplusTotal'], allocation['overtimeTotal']), expected)
+                self.assertTrue(allocation['minimumOvertimeProven'])
+                self.assertEqual(result['optimizationPolicy'], POLICY if target_first else LEGACY_POLICY)
+
     def test_overtime_requires_monthly_exchange_and_can_be_removed(self):
         for shift in ('early','late','off'):
             local = deepcopy(self.before)
@@ -55,7 +80,7 @@ class MonthlyAllocationTests(unittest.TestCase):
         for sid,row in self.before.items():
             self.assertEqual(list(row.values()).count('off'),list(r['assignments'][sid].values()).count('off'))
         self.assertEqual(r['allocation']['before']['overtimeTotal'],1)
-        self.assertEqual(r['optimizationPolicy'],POLICY)
+        self.assertEqual(r['optimizationPolicy'],LEGACY_POLICY)
         self.assertTrue(r['allocation']['minimumOvertimeProven'])
 
     def test_model_objective_and_completed_table_score_match(self):
