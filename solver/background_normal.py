@@ -1,18 +1,30 @@
 """通常作成を端末から切り離して進めるための検証用ロジック。"""
 
-def rank(r):
-    m = r.get('allocation') or {}
+def allocation_rank(m):
     ot = m.get('overtimeTotal') or 0
     balance = m.get('overtimeBalance') if m.get('overtimeBalance') is not None else (m.get('overtimeSpread') or 0)
     surplus = m.get('surplusTotal') or 0
-    allocation_order = (surplus, ot, balance) if m.get('staffingTargetFirst') else (ot, balance, surplus)
+    values = [surplus, ot, balance] if m.get('staffingTargetFirst') else [ot, balance, surplus]
+    values.append(-(m.get('commonExtraDaysOff') or 0))
+    if 'overtimeSpacingProfile' in m:
+        values.extend([m.get('extraOffSpread') or 0, *m['overtimeSpacingProfile']])
+    values.append(m.get('minor') or 0)
+    if 'overtimeSpacingProfile' in m:
+        values.append(m.get('overtimeDistributionPenalty') or 0)
+    if 'abDistributionPenalty' in m:
+        values.append(m['abDistributionPenalty'])
+    return values
+
+
+def rank(r):
+    m = r.get('allocation') or {}
     return [r.get('restExceptionCount') or 0, r.get('exceptionCount') or 0,
             r.get('nightRemainderExceptions') or 0, r.get('restBalanceExceptions') or 0,
             r.get('isolatedWorkExceptions') or 0, r.get('restStreakExceptions') or 0,
             r.get('staffingShortfallTotal') or 0, r.get('nightShortfallTotal') or 0,
             r.get('overtimeCycleExcess') or 0,
             len((r.get('nightRestPreferences') or {}).get('unmet') or []),
-            m.get('nightSpread') or 0, *allocation_order, -(m.get('commonExtraDaysOff') or 0), m.get('minor') or 0] + ([m['abDistributionPenalty']] if 'abDistributionPenalty' in m else [])
+            m.get('nightSpread') or 0, *allocation_rank(m)]
 
 def proof(r):
     return [r.get('status') == 'OPTIMAL', bool(r.get('preferencePriorityProven')),

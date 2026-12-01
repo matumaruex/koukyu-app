@@ -6,6 +6,7 @@ import threading
 import time
 from ortools.sat.python import cp_model
 from .input_data import OVERTIME_MONTHLY_LIMIT
+from .background_normal import allocation_rank
 from .allocation import metrics, quality_value
 from .overtime_preference import arithmetic_proven
 
@@ -65,7 +66,10 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         return max(0.0, seconds - (time.monotonic() - start))
 
     def rank(a):
-        return (priority_of(a) if priority is not None else 0), quality_value(p, a)
+        upper = priority_of(a) if priority is not None else 0
+        if p.get('overtimeSpacing'):
+            return upper, allocation_rank(metrics(p, a))
+        return upper, quality_value(p, a)
 
     def value_of(name, a):
         if name == 'conditions':

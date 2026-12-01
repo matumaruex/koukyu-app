@@ -118,7 +118,7 @@ def initial_rank(raw, p, rows):
 def check_resume(value, quality_first):
     if value is None:
         return None
-    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution'}:
+    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution', 'overtimeSpacing'}:
         raise ValueError('resume の形式を確認してください。')
     if value.get('stage') not in STAGES:
         raise ValueError('resume.stage を確認してください。')
@@ -134,6 +134,8 @@ def check_resume(value, quality_first):
                    or any(v is not None and (type(v) is not int or v < 0) for v in values)
                    for name, values in proof_values.items())):
         raise ValueError('resume.proofValues を確認してください。')
+    if 'overtimeSpacing' in value and type(value['overtimeSpacing']) is not bool:
+        raise ValueError('resume.overtimeSpacing を確認してください。')
     if 'abDistribution' in value and type(value['abDistribution']) is not bool:
         raise ValueError('resume.abDistribution を確認してください。')
     if 'staffingTargetFirst' in value and type(value['staffingTargetFirst']) is not bool:
@@ -164,6 +166,7 @@ def check_resume(value, quality_first):
         raise ValueError('resume.restStreakPolicy を確認してください。')
     return {'stage': value['stage'], 'idle': float(idle), 'proven': dict(proven),
             'proofValues': {name: list(values) for name, values in proof_values.items()},
+            **({'overtimeSpacing': True} if value.get('overtimeSpacing') else {}),
             **({'abDistribution': True} if value.get('abDistribution') else {}),
             **({'staffingTargetFirst': True} if value.get('staffingTargetFirst') else {}),
             **({'restBalancePolicy': policy} if policy is not None else {}),
