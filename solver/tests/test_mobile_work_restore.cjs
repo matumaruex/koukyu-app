@@ -28,16 +28,25 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
  assert.equal(h.get('inputData().p.staffingTargetFirst'),true);
  const prior=JSON.parse(JSON.stringify(work)),old=prior.schedules['2026-10'];
  delete old.workSnapshot;
- old.workSignature=old.workSignature.replace('rules-3.94:','rules-3.73:').replace(',"staffingTargetFirst":true','');
+ old.workSignature=old.workSignature.replace(',"abDistribution":true','').replace('rules-3.95:','rules-3.73:').replace(',"staffingTargetFirst":true','');
  old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-19'};
  const migrated=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
  assert.deepEqual(migrated.get('schedule().assignments'),old.assignments);
  assert(migrated.get('workChanged()'));
  assert.equal(migrated.get('metadata()'),null);
 
+ // 3.94の作業表も保持し、当時の証明を新しい評価で使わない。
+ assert.equal(h.get('inputData().p.abDistribution'),true);
+ old.workSignature=work.schedules['2026-10'].workSignature.replace(',"abDistribution":true','').replace('rules-3.95:','rules-3.94:');
+ old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-20'};
+ const from394=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
+ assert.deepEqual(from394.get('schedule().assignments'),old.assignments);
+ assert(from394.get('workChanged()'));
+ assert.equal(from394.get('metadata()'),null);
+
  // 希望休の達成基準が変わるため旧作業表を無効化。入力・固定・保存表は保持する。
  const legacy=JSON.parse(JSON.stringify(work));legacy.version=1;delete legacy.schedules['2026-10'].workSnapshot;
- legacy.schedules['2026-10'].workSignature=legacy.schedules['2026-10'].workSignature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace('rules-3.94:','rules-3.30:');
+ legacy.schedules['2026-10'].workSignature=legacy.schedules['2026-10'].workSignature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace('rules-3.95:','rules-3.30:');
  legacy.schedules['2026-10'].meta.signature=legacy.schedules['2026-10'].workSignature;
  legacy.schedules['2026-10'].meta.optimizationPolicy='quality-first-4';
  const current=JSON.parse(h.values.get('koukyu_v4_data'));

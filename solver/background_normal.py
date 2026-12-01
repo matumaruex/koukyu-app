@@ -12,7 +12,7 @@ def rank(r):
             r.get('staffingShortfallTotal') or 0, r.get('nightShortfallTotal') or 0,
             r.get('overtimeCycleExcess') or 0,
             len((r.get('nightRestPreferences') or {}).get('unmet') or []),
-            m.get('nightSpread') or 0, *allocation_order, -(m.get('commonExtraDaysOff') or 0), m.get('minor') or 0]
+            m.get('nightSpread') or 0, *allocation_order, -(m.get('commonExtraDaysOff') or 0), m.get('minor') or 0] + ([m['abDistributionPenalty']] if 'abDistributionPenalty' in m else [])
 
 def proof(r):
     return [r.get('status') == 'OPTIMAL', bool(r.get('preferencePriorityProven')),

@@ -1,7 +1,7 @@
 """月を跨ぐ配置の交換、残業の優先順位、前の表と証明の扱いを検査する。"""
 import unittest
 from copy import deepcopy
-from solver.allocation import metrics, weights, LEGACY_POLICY, POLICY
+from solver.allocation import metrics, weights, LEGACY_POLICY, STAFFING_POLICY
 from solver.engine import solve, quality_value
 from solver.input_data import normalize
 from solver.validator import validate
@@ -65,7 +65,7 @@ class MonthlyAllocationTests(unittest.TestCase):
                 allocation = result['allocation']
                 self.assertEqual((allocation['surplusTotal'], allocation['overtimeTotal']), expected)
                 self.assertTrue(allocation['minimumOvertimeProven'])
-                self.assertEqual(result['optimizationPolicy'], POLICY if target_first else LEGACY_POLICY)
+                self.assertEqual(result['optimizationPolicy'], STAFFING_POLICY if target_first else LEGACY_POLICY)
 
     def test_overtime_requires_monthly_exchange_and_can_be_removed(self):
         for shift in ('early','late','off'):
