@@ -139,7 +139,15 @@ class OvertimeSpacingTests(unittest.TestCase):
         script = 'console.log(JSON.stringify(' + json.dumps(results) + '.map(require("./public/creation-workflow.js").rank)))'
         local = json.loads(subprocess.check_output(['node', '-e', script], cwd=Path(__file__).resolve().parents[2]))
         self.assertEqual(ranks, local)
-        self.assertTrue(all(a < b for a, b in zip(ranks, ranks[1:])))
+        self.assertTrue(all(a < b for a, b in zip(ranks[:6], ranks[1:7])))
+        self.assertLess(ranks[-2], ranks[-1])
+        # 近接負担の順位だけが良くなり、月2〜4回が再び固まる表には戻さない。
+        second['allocation'].update(overtimeSpacingProfile=[0, 0, 0], overtimeSpanDeficit=4)
+        self.assertLess(rank(first), rank(second))
+        script = 'console.log(JSON.stringify(' + json.dumps([first, second]) + '.map(require("./public/creation-workflow.js").rank)))'
+        self.assertEqual(json.loads(subprocess.check_output(['node', '-e', script],
+                                                          cwd=Path(__file__).resolve().parents[2])),
+                         [rank(first), rank(second)])
 
     def test_new_policy_and_existing_table_use_same_score(self):
         raw, _ = exchange_fixture()

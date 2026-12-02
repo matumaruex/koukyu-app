@@ -5,8 +5,13 @@
 const BASE_SECONDS=60,MAX_SECONDS=480;
 function rank(r){const m=r.allocation||{};
  const ot=m.overtimeTotal||0,balance=m.overtimeBalance??m.overtimeSpread??0,surplus=m.surplusTotal||0;
- const spacing=m.overtimeSpacingProfile?[m.extraOffSpread||0,...m.overtimeSpacingProfile]:[];
- if(Number.isInteger(m.overtimeCrowding))spacing.push(m.overtimeSpanDeficit,m.overtimeCrowding,m.overtimeEmptySections);
+ const spacing=[];
+ if(m.overtimeSpacingProfile){
+  spacing.push(m.extraOffSpread||0);
+  if(Number.isInteger(m.overtimeCrowding))spacing.push(m.overtimeSpanDeficit,m.overtimeCrowding);
+  spacing.push(...m.overtimeSpacingProfile);
+  if(Number.isInteger(m.overtimeEmptySections))spacing.push(m.overtimeEmptySections);
+ }
  const distribution=m.overtimeSpacingProfile?[m.overtimeEmptyThirds,m.overtimeDistributionPenalty||0,m.overtimeShortGaps].filter(Number.isInteger):[];
  const allocationOrder=m.staffingTargetFirst?[surplus,ot,balance]:[ot,balance,surplus];
  return [r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}

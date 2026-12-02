@@ -311,32 +311,31 @@ def polish(p, rows, seconds):
     severity, rolling = sum(severity), sum(rolling)
     worst_span = model.new_int_var(0, p['days'], '')
     model.add_max_equality(worst_span, [0, *spans])
-    best, best_key = rows, (original_score, old_span, old_crowding, old_empty, old_offset, old_rolling, 0)
+    best, best_key = rows, (old_span, old_crowding, original_score, old_empty, old_offset, old_rolling, 0)
     # 目的を分けて、40人でも重みを掛け合わせた整数が大きくなり過ぎないようにする。
     unit = _crowding_bound(p) + 1
     concentration = worst_span * unit + sum(crowding)
     detail = sum(empty_sections) * (3 * len(offset_sections) + 1) + sum(offset_sections)
     detail = (detail * (rolling_bound + 1) + rolling) * (len(changes) + 1) + sum(changes)
     stages = []
+    if spans and (old_span or old_crowding):
+        stages.append(('concentration', concentration))
     if original_score:
         stages.append(('severity', severity))
-    if spans:
-        stages.append(('concentration', concentration))
     stages.append(('detail', detail))
     for stage, objective in stages:
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
-        model.add(severity <= best_key[0])
-        if stage == 'detail':
-            model.add(concentration <= best_key[1] * unit + best_key[2])
+        model.add(severity <= best_key[2])
+        model.add(concentration <= best_key[0] * unit + best_key[1])
         model.minimize(objective)
         solver = cp_model.CpSolver()
         solver.parameters.num_search_workers = 1
         solver.parameters.max_time_in_seconds = remaining * (1 if stage == 'detail' else 0.6)
         if solver.solve(model) not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             continue
-        key = (solver.value(severity), solver.value(worst_span), solver.value(sum(crowding)), solver.value(sum(empty_sections)),
+        key = (solver.value(worst_span), solver.value(sum(crowding)), solver.value(severity), solver.value(sum(empty_sections)),
                solver.value(sum(offset_sections)), solver.value(rolling), solver.value(sum(changes)))
         if key < best_key:
             best_key = key

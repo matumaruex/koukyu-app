@@ -7,9 +7,12 @@ def allocation_rank(m):
     values = [surplus, ot, balance] if m.get('staffingTargetFirst') else [ot, balance, surplus]
     values.append(-(m.get('commonExtraDaysOff') or 0))
     if 'overtimeSpacingProfile' in m:
-        values.extend([m.get('extraOffSpread') or 0, *m['overtimeSpacingProfile']])
+        values.append(m.get('extraOffSpread') or 0)
         if 'overtimeCrowding' in m:
-            values.extend([m['overtimeSpanDeficit'], m['overtimeCrowding'], m['overtimeEmptySections']])
+            values.extend([m['overtimeSpanDeficit'], m['overtimeCrowding']])
+        values.extend(m['overtimeSpacingProfile'])
+        if 'overtimeEmptySections' in m:
+            values.append(m['overtimeEmptySections'])
     values.append(m.get('minor') or 0)
     if 'overtimeSpacingProfile' in m:
         if 'overtimeEmptyThirds' in m:
