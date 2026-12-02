@@ -7,6 +7,40 @@ const manual=['off','off','off','off','off','off','nightOff'];
 const raw={staff,schedules:{'2026-09':{assignments:{a:row,b:row},requests:{a:[6]},previous:{assignments:{a:{...row,'30':'off'},b:row},locked:{},meta:null}},'2026-10':{assignments:{a:{'1':'off'}},requests:{a:[7]},history:{a:manual},locked:{a:{'8':'early'}}}},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[4,4,4],maxReducedSundays:3}}};
 const clone=x=>JSON.parse(JSON.stringify(x));
 (async()=>{
+ // 職員画面で保存した日数・氏名・固定指定を、タブ移動・旧表の読込・再読込で維持する。
+ const tabs=harness(raw,{response:async()=>({status:'VALID',validationErrors:[],boundaryComplete:true})});
+ const archive=tabs.get('data.savedTables[0]');
+ tabs.eval("setTab('staff');editStaff(data.staff[0])");
+ const form=tabs.nodes['dialog-body'].all('form')[0];
+ form.all('input')[0].value='現在の名前';
+ form.all('input').find(i=>i.type==='number').value='12';
+ form.all('select').find(s=>s.children.some(o=>o.value==='minimum')).value='fixed';
+ form.onsubmit({preventDefault(){}});
+ const currentStaff=tabs.get('data.staff');
+ assert.equal(currentStaff[0].monthlyDaysOff,12);
+ assert.equal(currentStaff[0].fixedDaysOff,true);
+ for(const tab of ['schedule','requests','saved','staff']){
+  tabs.eval('setTab('+JSON.stringify(tab)+')');
+  assert.deepEqual(tabs.get('data.staff'),currentStaff);
+ }
+ await tabs.eval('openSavedTable(data.savedTables[0].id)');
+ tabs.eval("setTab('staff')");
+ assert.deepEqual(tabs.get('data.staff'),currentStaff);
+ assert.deepEqual(tabs.get('data.savedTables[0]'),archive);
+ assert.deepEqual(tabs.get('schedule().assignments'),archive.schedule.assignments);
+ const again=harness(null,{current:JSON.parse(tabs.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:tabs.values.get('koukyu_v4_work')}});
+ assert.equal(again.get('data.staff[0].monthlyDaysOff'),12);
+ assert.equal(again.get('data.staff[0].fixedDaysOff'),true);
+ // 対象外にした人がいた古い表も全行を参照でき、職員設定・次の作成では対象外を保つ。
+ tabs.eval("setStaffIncluded('a',false)");
+ await tabs.eval('openSavedTable(data.savedTables[0].id)');
+ assert.deepEqual(tabs.get('activeStaff().map(st=>st.id)'),['b']);
+ assert(tabs.get('workChanged()'));
+ assert(tabs.nodes.view.all('table')[0].text.includes('旧名A'));
+ assert(tabs.nodes.view.all('table')[0].text.includes('職員B'));
+ const withExcluded=harness(null,{current:JSON.parse(tabs.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:tabs.values.get('koukyu_v4_work')}});
+ assert.deepEqual(withExcluded.get('activeStaff().map(st=>st.id)'),['b']);
+ assert.deepEqual(withExcluded.get('schedule().assignments'),archive.schedule.assignments);
  const h=harness(raw);assert.equal(h.get('state.loadError'),false);assert.equal(h.get('data.savedTables.length'),3);
  assert.equal(h.get('hasTable()'),false);assert.deepEqual(h.get('history().a'),manual);assert.equal(h.get('history().b[6]'),'night');
  assert.equal(h.values.get('koukyu_v3_data'),JSON.stringify(raw));assert(h.values.has('koukyu_v4_data'));
@@ -19,7 +53,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
  h.eval("data.staff[0].name='新名A';data.preferences.staffing.requiredStaff=[0,0,0];render();");
  assert.equal(h.get('hasTable()'),true);assert(h.get('workChanged()'));assert.deepEqual(h.get('data.savedTables.at(-1)'),saved);assert.deepEqual(h.get('history().a'),manual);
  h.eval('setTab("saved");');await h.click('開く','view');
- assert(h.nodes.view.text.includes('旧名A'));assert(!h.nodes.view.text.includes('新名A'));assert(!h.nodes.view.text.includes('必要人数：朝'));assert.deepEqual(h.get('data.preferences.staffing.requiredStaff'),[4,4,4]);
+ assert(h.nodes.view.text.includes('新名A'));assert(!h.nodes.view.text.includes('旧名A'));assert(!h.nodes.view.text.includes('必要人数：朝'));assert.deepEqual(h.get('data.preferences.staffing.requiredStaff'),[4,4,4]);
  assert(!h.nodes.view.text.includes('現在の条件と合わない'));assert.equal(h.calls.length,1);assert.equal(h.calls[0].action,'validate');assert.equal(h.get('state.tab'),'schedule');assert(h.nodes.view.text.includes('現在の公休表'));
  const restored=harness(null,{current:disk});assert.equal(restored.get('hasTable()'),false);assert.equal(restored.get('data.savedTables.length'),5);assert.deepEqual(restored.get('history().a'),manual);
  const roundtrip=h.get('checkBackup(RosterStorage.persisted(data))');assert.equal(roundtrip.savedTables.length,5);

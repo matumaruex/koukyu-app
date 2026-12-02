@@ -41,7 +41,7 @@ const diagnostic={status:'EXPLAINED',proven:true,missingNights:[],droppedWishes:
  assert.deepEqual(v.get('data.savedTables[0]'),saved);assert.deepEqual(v.get('history()'),history);
  v.eval("testSavedSnapshot(data.savedTables[0])");assert(v.nodes.view.text.includes('連休2回／必要2回'));
  await v.eval('openSavedTable(data.savedTables[0].id)');
- assert.equal(v.get('data.staff[0].minConsecutiveRest'),2);assert.equal(v.calls.at(-1).input.staff[0].minConsecutiveRest,2);
+ assert.equal(v.get('data.staff[0].minConsecutiveRest'),1);assert.equal(v.calls.at(-1).input.staff[0].minConsecutiveRest,1);
  assert.deepEqual(v.get('data.savedTables[0]'),saved);assert.deepEqual(v.get('history()'),history);
  // 手直し後は古い集計を使わず、最新の勤務から不足を表示。必須違反をDRAFTにしない。
  const edit=harness(null,{current:required,response:async()=>({status:'INVALID',boundaryComplete:true,validationErrors:[{code:'rest_blocks',staff:'s0',actual:1,required:2}],consecutiveRest:{s0:{actual:1,required:2,ranges:[{start:1,end:4}]}}})});
