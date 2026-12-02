@@ -1,6 +1,6 @@
 # 通常作成の仕様と検証
 
-3.96の通常画面から送る入力と、利用者に返す表を対象とします。依頼に合わせて該当する項目を読んでください。[開発とテスト](#開発とテスト) · [入力と勤務条件](#入力と勤務条件) · [計算と候補の採用](#計算と候補の採用) · [保存と復元](#保存と復元) · [版別の記録](../docs/history/README.md)
+3.97の通常画面から送る入力と、利用者に返す表を対象とします。依頼に合わせて該当する項目を読んでください。[開発とテスト](#開発とテスト) · [入力と勤務条件](#入力と勤務条件) · [計算と候補の採用](#計算と候補の採用) · [保存と復元](#保存と復元) · [版別の記録](../docs/history/README.md)
 
 ## 開発とテスト
 
@@ -42,7 +42,7 @@ Get-ChildItem solver/tests/test_*.cjs | ForEach-Object {
 | 必要人数 | 朝7:00・昼10:00・夕17:45を検査する。日別指定と日曜の緩和条件がある。日中の人数不足は件数と日付を示した表として返せる。通常作成は夜勤未配置を許可しない。 | [必要人数の検査](tests/test_staffing_requirements.py) · [通常作成のリクエスト](background_normal.py) |
 | 夜勤・残業の配置 | 希望休の初日は「夜勤→明け→希望休」と、間に公休を1日挟む並びを同等に評価する。残業は可能な職員を対象とし、月上限と連日不可を守る。月内の夜勤・残業の集中は7・14・15日間の窓で評価し、仕上げで減らす。 | [希望休の判定](night_preferences.py) · [残業上限と比率](tests/test_proportional_overtime.py) · [夜勤分散](night_distribution.py) · [残業分散](overtime_distribution.py) |
 
-画面の通常入力は `partWeeklyLimit: false` や `excludeNightFromConsecutive: true` を明示します。旧API入力で項目を省略したときの既定値とは区別してください。3.96の通常入力署名は `rules-3.96`、評価方式は `quality-first-22` です。[通常入力](../public/mobile.js) · [入力の正規化と互換処理](input_data.py)
+画面の通常入力は `partWeeklyLimit: false` や `excludeNightFromConsecutive: true` を明示します。旧API入力で項目を省略したときの既定値とは区別してください。3.97の通常入力署名は `rules-3.96`、評価方式は `quality-first-22` です。[通常入力](../public/mobile.js) · [入力の正規化と互換処理](input_data.py)
 
 **画面で確認する場所**　職員の変更は「職員」、希望休・有給・希望勤務と前期実績は「希望・前期」、必要人数は設定から入力します。公休表は名前→日付→公休・残業・夜勤・A・Bの集計の順です。通常文字は黒、希望は赤、土曜・日曜は列全体を水色・ピンクにします。職員名の背景色でA・B・C・パートを区別し、表本体から横表示を開けます。[職員別入力](tests/test_mobile_combined_input.cjs) · [表のレイアウト](tests/test_mobile_table_layout.cjs) · [横表示](tests/test_mobile_landscape.cjs)
 
@@ -67,7 +67,7 @@ Get-ChildItem solver/tests/test_*.cjs | ForEach-Object {
 ## 保存と復元
 
 - **作業中の表**は期間ごとに作成時の条件とともに `koukyu_v4_work` へ自動保存します。入力条件を変更しても元の表を保持し、当時の条件で表示・保存・印刷します。編集・追加改善には一致する条件が必要です。[作業表の復元](tests/test_mobile_work_restore.cjs) · [条件変更後の保持](tests/test_mobile_work_retention.cjs)
-- **名前を付けて保存した表**は入力とともに `koukyu_v4_data` に保持します。保存一覧から開くと、その表のコピーが対象期間の作業表になり、再読み込み後も残ります。保存元の控えはそのままです。バックアップの書き出しは入力と名前付きの控えが対象なので、作業中の表を別端末へ移すときは先に「この表を保存」を使います。現在も同じIDで登録されている職員のチーム色には現在の区分を使います。[端末の保存・移行](../public/roster-storage.js) · [保存・読込テスト](tests/test_mobile_saved_tables.cjs) · [チーム表示](tests/test_mobile_teams.cjs)
+- **名前を付けて保存した表**は入力とともに `koukyu_v4_data` に保持します。保存一覧から開くと、その表のコピーが対象期間の作業表になり、再読み込み後も残ります。登録済み職員には現在の公休日数・勤務条件・並び順・対象設定を使います。対象者が保存時と異なる場合は、作成時の条件で全行を表示し、次の作成には現在の職員設定を使います。保存元の控えはそのままです。バックアップの書き出しは入力と名前付きの控えが対象なので、作業中の表を別端末へ移すときは先に「この表を保存」を使います。現在も同じIDで登録されている職員のチーム色には現在の区分を使います。[端末の保存・移行](../public/roster-storage.js) · [保存・読込テスト](tests/test_mobile_saved_tables.cjs) · [チーム表示](tests/test_mobile_teams.cjs)
 - **公開版の途中復帰**は端末の作成IDと秘密を使います。戻ったときに対象期間・入力条件・表を照合し、完成表を端末に保存できてから受け取り情報を消します。保存に失敗した場合は再試行できます。[受け取り処理](../public/background-job.js) · [中止・再読込・保存失敗のテスト](tests/test_mobile_background.cjs)
 - **廃止機能**の「おまかせ」は、通常画面に入口を設けず、APIで作成・検査を拒否します。旧バックアップからは通常の保存表を引き継ぎます。[APIテスト](tests/test_retired_auto.py) · [保存移行テスト](tests/test_mobile_retired_auto.cjs)
 
