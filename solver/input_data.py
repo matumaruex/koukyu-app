@@ -75,6 +75,9 @@ def normalize(raw):
     if type(p['partWeeklyLimit']) is not bool:
         raise ValueError('partWeeklyLimit must be boolean.')
     # 通常画面が自動で指定する。旧API・旧表の評価は、項目がなければ従来どおり。
+    p.setdefault('overtimeSpacing', False)
+    if type(p['overtimeSpacing']) is not bool:
+        raise ValueError('overtimeSpacing must be boolean.')
     p.setdefault('abDistribution', False)
     if type(p['abDistribution']) is not bool:
         raise ValueError('abDistribution must be boolean.')
