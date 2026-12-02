@@ -41,7 +41,7 @@ class Progress(cp_model.CpSolverSolutionCallback):
 
 
 def search(model, p, *, seconds, priority, objective, overtime, new_solver,
-           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None):
+           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None, placement_addend=None, refine_placement=None):
     limits = dict(IDLE_SECONDS, **(idle_seconds or {}))
     start = time.monotonic()
     resume = resume or {}
@@ -182,8 +182,6 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         if candidate is not None and name != 'conditions':
             # 合計や回数差だけを探す段階に、配置の大きな重みを持ち込まない。
             # 候補の採用時には rank で上位条件と総合評価を検査する。
-            if name == 'placement':
-                model.add(objective <= quality_value(p, candidate))
             # 公平化や配置でも、人数超過と残業合計の評価を維持する。通信をまたいでも維持する。
             current = metrics(p, candidate)
             target_value = current.get('surplusTotal', 0) * surplus_unit + current['overtimeTotal']
@@ -194,6 +192,17 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
                 model.add(staffing_and_overtime == target_value)
                 if name == 'overtime_fairness' and overtime_spread is not None:
                     model.add(overtime_spread >= current['overtimeIdealBalance'])
+        if name == 'placement' and refine_placement and candidate is not None and remaining() >= 5:
+            refined = refine_placement(candidate, min(12, remaining() / 3))
+            if refined is not candidate and rank(refined) < rank(candidate):
+                candidate = refined
+                actual_candidate = True
+                check_proofs()
+        if name == 'placement' and placement_addend is not None:
+            objective = objective + placement_addend()
+            exprs[name] = expression = objective
+        if name == 'placement' and candidate is not None:
+            model.add(objective <= quality_value(p, candidate))
         progress, stalled = run(name, expression, idle)
         if name == 'conditions' and status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             priority_bound = solver.best_objective_bound

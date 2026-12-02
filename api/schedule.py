@@ -17,7 +17,7 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.reply(200, {'version': '3.99', 'ready': True})
+        self.reply(200, {'version': '3.100', 'ready': True})
 
     def do_POST(self):
         origin = self.headers.get('Origin')
