@@ -3,9 +3,9 @@ from .input_data import overtime_profile
 from .overtime_preference import offsets, score_bounds, ideal_balance as ideal_balance_fn, active
 from .night_distribution import bound as distribution_bound, report as distribution_report, WEIGHT as DISTRIBUTION_WEIGHT
 from .overtime_distribution import bound as overtime_distribution_bound, report as overtime_distribution_report, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
-from .overtime_spacing import profile as spacing_profile, three_shift_totals
+from .overtime_spacing import profile as spacing_profile, low_count_totals
 
-POLICY = 'quality-first-23'
+POLICY = 'quality-first-24'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'
@@ -51,7 +51,8 @@ def overtime_balance_bound(p):
 def minor_unit(p):
     n, k = p['days'], len(p['staff'])
     # 追加公休の差1日を、夜勤・残業の分散やA/B比率など細部の改善で逆転しない。
-    return 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_distribution_bound(p)
+    overtime_bound = 6 * k * OVERTIME_DISTRIBUTION_WEIGHT if p.get('overtimeSpacing') else overtime_distribution_bound(p)
+    return 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_bound
 
 
 def ab_ratio_report(p, assignments):
@@ -150,9 +151,10 @@ def metrics(p, assignments):
         minor += OVERTIME_DISTRIBUTION_WEIGHT * overtime_distribution['penalty']
     spacing = {}
     if p.get('overtimeSpacing'):
-        empty, short = three_shift_totals(p, assignments)
+        crowding, empty, offset = low_count_totals(p, assignments)
+        minor += OVERTIME_DISTRIBUTION_WEIGHT * (empty + offset)
         spacing = {'overtimeSpacingProfile': spacing_profile(p, assignments),
-                   'overtimeEmptyThirds': empty, 'overtimeShortGaps': short}
+                   'overtimeCrowding': crowding, 'overtimeEmptySections': empty, 'overtimeOffsetExcess': offset}
     return {'overtimeTotal': sum(ot.values()), 'overtimeByStaff': ot,
             'overtimeSpread': ot_range, 'overtimeBalance': ot_balance,
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,

@@ -14,7 +14,7 @@ from .background_normal import allocation_rank
 from .allocation import POLICY, AB_POLICY, STAFFING_POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
 from .night_preferences import report as preference_report
 from .night_distribution import build as distribution_build, report as distribution_report, POLICY as DISTRIBUTION_POLICY
-from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY
+from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 from .quality_search import search as quality_search
 from .isolated_work import count as isolated_count, WORK_SHIFTS, POLICY as ISOLATED_POLICY
 from .rest_streak import candidate_ends as streak_ends, count as streak_count, POLICY as STREAK_POLICY
@@ -132,7 +132,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     overtime_policy = OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None
     if p['overtimeSpacing']:
-        overtime_policy = (overtime_policy or 'spacing') + '+thirds-1'
+        overtime_policy = (overtime_policy or 'spacing') + '+gaps-2'
     if resume is not None and resume.get('overtimeDistributionPolicy') != overtime_policy:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
@@ -482,10 +482,19 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 night_totals.append(total)
                 night_total_by_sid[sid] = total
 
+    placement_addend = None
     # 配置の仕上げだけで評価する。集中が残っても必須違反にはしない。
     if not relax_wishes and (optimize or allow_staffing_shortfall):
         quality.append(distribution_build(model, p, x, night_total_by_sid))
-        if not p['overtimeSpacing']:
+        if p['overtimeSpacing']:
+            def spacing_cost():
+                return OVERTIME_DISTRIBUTION_WEIGHT * overtime_spacing.placement_cost(model, n, x, overtime_total_by_sid)
+            if quality_first:
+                # 必要人数・残業回数を計算中は、まだ使わない配置用の変数を作らない。
+                placement_addend = spacing_cost
+            else:
+                quality.append(spacing_cost())
+        else:
             quality.append(overtime_distribution_build(model, p, x, overtime_total_by_sid))
     night_spread = 0
     if night_totals:
@@ -916,7 +925,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     quality_result = None
     if quality_first:
         quality_result = quality_search(model, p, seconds=seconds, priority=priority if has_priority else None,
-                                        objective=objective, overtime=sum(overtime_totals),
+                                        objective=objective, placement_addend=placement_addend, overtime=sum(overtime_totals),
                                         surplus=sum(surpluses) if p['staffingTargetFirst'] else None,
                                         overtime_spread=overtime_range if overtime_scaled else None,
                                         new_solver=new_solver, extract=extract, priority_of=priority_of,
@@ -1268,7 +1277,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 new_score += (result['allocation']['abDistributionPenalty'],)
             result['improved'] = repaired_initial or old_score > new_score
     if p['overtimeSpacing'] and (any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')
-                                 or allocation['overtimeEmptyThirds'] or allocation['overtimeShortGaps']):
+                                 or allocation['overtimeCrowding'] or allocation['overtimeEmptySections'] or allocation['overtimeOffsetExcess']):
         # 主探索が最適でも、勤務日を固定した仕上げは全勤務表を通した最少証明ではない。
         status_key = 'solverStatus' if is_draft else 'status'
         if result[status_key] == 'OPTIMAL':

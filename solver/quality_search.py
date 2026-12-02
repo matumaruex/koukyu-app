@@ -41,7 +41,7 @@ class Progress(cp_model.CpSolverSolutionCallback):
 
 
 def search(model, p, *, seconds, priority, objective, overtime, new_solver,
-           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None):
+           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None, placement_addend=None):
     limits = dict(IDLE_SECONDS, **(idle_seconds or {}))
     start = time.monotonic()
     resume = resume or {}
@@ -171,6 +171,9 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         if remaining() <= 0.001:
             pending = name
             break
+        if name == 'placement' and placement_addend is not None:
+            objective = objective + placement_addend()
+            exprs[name] = expression = objective
         if candidate is not None:
             # 途中で上位条件が良くなった場合も、最新候補の値で次を探す。
             # 古い上限で探して上位条件が悪い最適解を捨てる食い違いを防ぐ。
