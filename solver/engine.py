@@ -130,7 +130,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightDistributionPolicy') != (DISTRIBUTION_POLICY if p['nightDistribution'] else None):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
-    if resume is not None and resume.get('overtimeDistributionPolicy') != (OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None):
+    overtime_policy = OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None
+    if p['overtimeSpacing']:
+        overtime_policy = (overtime_policy or 'spacing') + '+thirds-1'
+    if resume is not None and resume.get('overtimeDistributionPolicy') != overtime_policy:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
@@ -931,8 +934,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 quality_result['info']['resume']['restBalancePolicy'] = 'actual-rest-1'
             if p['nightDistribution']:
                 quality_result['info']['resume']['nightDistributionPolicy'] = DISTRIBUTION_POLICY
-            if p['overtimeDistribution']:
-                quality_result['info']['resume']['overtimeDistributionPolicy'] = OVERTIME_DISTRIBUTION_POLICY
+            if overtime_policy:
+                quality_result['info']['resume']['overtimeDistributionPolicy'] = overtime_policy
             if p['excludeNightFromConsecutive']:
                 quality_result['info']['resume']['nightConsecutivePolicy'] = 'exclude-night-1'
             if streak_policy:
@@ -1264,7 +1267,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 old_score += (ab_distribution.penalty(p, initial_assignments),)
                 new_score += (result['allocation']['abDistributionPenalty'],)
             result['improved'] = repaired_initial or old_score > new_score
-    if p['overtimeSpacing'] and (any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')):
+    if p['overtimeSpacing'] and (any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')
+                                 or allocation['overtimeEmptyThirds'] or allocation['overtimeShortGaps']):
         # 主探索が最適でも、勤務日を固定した仕上げは全勤務表を通した最少証明ではない。
         status_key = 'solverStatus' if is_draft else 'status'
         if result[status_key] == 'OPTIMAL':

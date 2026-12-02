@@ -24,6 +24,51 @@ def profile(p, rows):
     return sorted(values, reverse=True)
 
 
+def _thirds(days):
+    # 31日なら10・10・11日、28日なら9・9・10日に分ける。
+    return [slice(i * days // 3, (i + 1) * days // 3) for i in range(3)]
+
+
+def _three_shift_penalties(flags):
+    dates = [i for i, on in enumerate(flags) if on]
+    if len(dates) != 3:
+        return 0, 0
+    days = len(flags)
+    empty = sum(not any(flags[part]) for part in _thirds(days))
+    short = sum(max(0, days // 3 - (b - a)) for a, b in zip(dates, dates[1:]))
+    return empty, short
+
+
+def three_shift_totals(p, rows):
+    empty = short = 0
+    for st in p['staff']:
+        if st['type'] != 'part' and st['canOvertime']:
+            row = rows[st['id']]
+            a, b = _three_shift_penalties([row[str(d)] == 'overtime' for d in range(1, p['days'] + 1)])
+            empty += a
+            short += b
+    return empty, short
+
+
+def _three_shift_terms(model, flags):
+    days = len(flags)
+    empty, short = [], []
+    for part in _thirds(days):
+        missing = model.new_bool_var('')
+        model.add_max_equality(missing, [0, 1 - sum(flags[part])])
+        empty.append(missing)
+    first = model.new_int_var(0, days - 1, '')
+    last = model.new_int_var(0, days - 1, '')
+    model.add_min_equality(first, [i + days * (1 - flag) for i, flag in enumerate(flags)])
+    model.add_max_equality(last, [i * flag for i, flag in enumerate(flags)])
+    middle = sum(i * flag for i, flag in enumerate(flags)) - first - last
+    for gap in (middle - first, last - middle):
+        deficit = model.new_int_var(0, days // 3, '')
+        model.add_max_equality(deficit, [0, days // 3 - gap])
+        short.append(deficit)
+    return empty, short
+
+
 def _cycle_limits(model, p, sid, row, flags):
     previous = int(p['history'][sid][-1] == 'overtime')
     carried = carry_in(p, sid)
@@ -73,6 +118,8 @@ def polish(p, rows, seconds):
     daily, choices = defaultdict(list), {}
     changes, severity, rolling = [], [], []
     old_rolling = 0
+    empty_thirds, short_gaps = [], []
+    old_empty, old_short = three_shift_totals(p, rows)
     # 負担が t 件以上の人数を桁ごとに格納する。上位の1人を下位の合計で逆転できない。
     base = len(baseline) + 1
     maximum = baseline[0]
@@ -113,6 +160,10 @@ def polish(p, rows, seconds):
             model.add(score > level).only_enforce_if(above)
             model.add(score <= level).only_enforce_if(above.Not())
             severity.append(above * base ** level)
+        if counts['overtime'] == 3:
+            empty, short = _three_shift_terms(model, flags)
+            empty_thirds.extend(empty)
+            short_gaps.extend(short)
         if p['overtimeDistribution']:
             for length in WINDOWS:
                 cap = (counts['overtime'] * length + len(row) - 1) // len(row)
@@ -121,25 +172,31 @@ def polish(p, rows, seconds):
                     model.add_max_equality(excess, [0, sum(flags[start:start + length]) - cap])
                     rolling.append(excess)
                     old_rolling += max(0, row[start:start + length].count('overtime') - cap)
-    if not changes or not (original_score or old_rolling):
+    if not changes or not (original_score or old_empty or old_rolling or old_short):
         return rows
     for terms in daily.values():
         model.add(sum(terms) == 0)
+    rolling_bound = len(rolling) * max(WINDOWS)
     severity, rolling = sum(severity), sum(rolling)
-    best, best_key = rows, (original_score, old_rolling, 0)
+    best, best_key = rows, (original_score, old_empty, old_rolling, old_short, 0)
+    # 空の区間、従来の移動窓、約10日間隔からの不足、変更マスの順に比較する。
+    detail = sum(empty_thirds) * (rolling_bound + 1) + rolling
+    detail = detail * (len(short_gaps) * (p['days'] // 3) + 1) + sum(short_gaps)
+    detail = detail * (len(changes) + 1) + sum(changes)
     # 二段に分け、大人数でも桁数の大きい評価値に別の重みを掛けない。
     for first in ([True, False] if original_score else [False]):
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
         model.add(severity <= best_key[0])
-        model.minimize(severity if first else rolling * (len(changes) + 1) + sum(changes))
+        model.minimize(severity if first else detail)
         solver = cp_model.CpSolver()
         solver.parameters.num_search_workers = 1
         solver.parameters.max_time_in_seconds = remaining * (0.65 if first else 1)
         if solver.solve(model) not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             continue
-        key = (solver.value(severity), solver.value(rolling), solver.value(sum(changes)))
+        key = (solver.value(severity), solver.value(sum(empty_thirds)), solver.value(rolling),
+               solver.value(sum(short_gaps)), solver.value(sum(changes)))
         if key < best_key:
             best_key = key
             best = {sid: dict(row) for sid, row in rows.items()}
