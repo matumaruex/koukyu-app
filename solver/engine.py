@@ -924,8 +924,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     solver = new_solver(seconds)
     quality_result = None
     if quality_first:
+        def refine(rows, budget):
+            return overtime_spacing.refine_placement(model, p, x, rows, new_solver, extract, budget)
+
         quality_result = quality_search(model, p, seconds=seconds, priority=priority if has_priority else None,
-                                        objective=objective, placement_addend=placement_addend, overtime=sum(overtime_totals),
+                                        objective=objective, placement_addend=placement_addend,
+                                        refine_placement=refine if placement_addend else None, overtime=sum(overtime_totals),
                                         surplus=sum(surpluses) if p['staffingTargetFirst'] else None,
                                         overtime_spread=overtime_range if overtime_scaled else None,
                                         new_solver=new_solver, extract=extract, priority_of=priority_of,

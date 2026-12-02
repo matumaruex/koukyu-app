@@ -151,10 +151,10 @@ def metrics(p, assignments):
         minor += OVERTIME_DISTRIBUTION_WEIGHT * overtime_distribution['penalty']
     spacing = {}
     if p.get('overtimeSpacing'):
-        crowding, empty, offset = low_count_totals(p, assignments)
+        span, crowding, empty, offset = low_count_totals(p, assignments)
         minor += OVERTIME_DISTRIBUTION_WEIGHT * (empty + offset)
         spacing = {'overtimeSpacingProfile': spacing_profile(p, assignments),
-                   'overtimeCrowding': crowding, 'overtimeEmptySections': empty, 'overtimeOffsetExcess': offset}
+                   'overtimeSpanDeficit': span, 'overtimeCrowding': crowding, 'overtimeEmptySections': empty, 'overtimeOffsetExcess': offset}
     return {'overtimeTotal': sum(ot.values()), 'overtimeByStaff': ot,
             'overtimeSpread': ot_range, 'overtimeBalance': ot_balance,
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,

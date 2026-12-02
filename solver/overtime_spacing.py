@@ -66,8 +66,17 @@ def _close_pairs(dates, days, count):
             yield a, b, deficit ** 2
 
 
+def _crowding_bound(p):
+    # 1人につき最大6組（4回から2回を選ぶ）、各組の不足は半月以内。
+    return len(p['staff']) * 6 * ((p['days'] + 1) // 2) ** 2
+
+
+def _span_target(days, count):
+    return ((days + count // 2) // count) * (count - 1)
+
+
 def low_count_totals(p, rows):
-    crowding = empty = offset = 0
+    worst_span = crowding = empty = offset = 0
     for st in p['staff']:
         if st['type'] == 'part' or not st['canOvertime']:
             continue
@@ -77,15 +86,16 @@ def low_count_totals(p, rows):
         dates = [i for i, on in enumerate(flags) if on]
         count = len(dates)
         if 2 <= count <= 4:
+            worst_span = max(worst_span, _span_target(days, count) - (dates[-1] - dates[0]))
             crowding += sum(cost for _, _, cost in _close_pairs(dates, days, count))
             empty += sum(not any(flags[part]) for part in _sections(days, count))
             offset += sum(max(0, sum(flags[part]) - 1) for part in _offset_sections(days, count))
-    return crowding, empty, offset
+    return worst_span, crowding, empty, offset
 
 
-def _low_count_terms(model, flags, count):
+def _concentration_terms(model, flags, count):
     days = len(flags)
-    crowding, empty = [], []
+    crowding = []
     # 休み・夜勤など、今回の仕上げで残業にできない日は除く。
     available = [i for i, flag in enumerate(flags) if not isinstance(flag, int) or flag]
     for a, b, cost in _close_pairs(available, days, count):
@@ -97,6 +107,18 @@ def _low_count_terms(model, flags, count):
             both = model.new_bool_var('')
             model.add_min_equality(both, [flags[a], flags[b]])
         crowding.append(cost * both)
+    first = model.new_int_var(0, days - 1, '')
+    last = model.new_int_var(0, days - 1, '')
+    model.add_min_equality(first, [i + days * (1 - flags[i]) for i in available])
+    model.add_max_equality(last, [i * flags[i] for i in available])
+    span = model.new_int_var(0, days, '')
+    model.add_max_equality(span, [0, _span_target(days, count) - (last - first)])
+    return span, crowding
+
+
+def _section_terms(model, flags, count):
+    days = len(flags)
+    empty = []
     for part in _sections(days, count):
         missing = model.new_bool_var('')
         model.add_max_equality(missing, [0, 1 - sum(flags[part])])
@@ -106,7 +128,73 @@ def _low_count_terms(model, flags, count):
         excess = model.new_int_var(0, count - 1, '')
         model.add_max_equality(excess, [0, sum(flags[part]) - 1])
         offset.append(excess)
-    return crowding, empty, offset
+    return empty, offset
+
+
+def refine_placement(model, p, shifts, rows, new_solver, extract, seconds):
+    """元の勤務モデルで朝・昼・夕の人数、各人の残業・公休・夜勤回数を保ちながら配置を探す。"""
+    old_span, original, _, _ = low_count_totals(p, rows)
+    if not (old_span or original):
+        return rows
+    deadline = monotonic() + seconds
+    local = model.clone()
+    local.clear_hints()
+    costs, spans = [], []
+    from .allocation import covers, CHECKPOINTS
+    daily = defaultdict(list)
+    changes = []
+    baseline = profile(p, rows)
+    burden_scores = []
+    for st in p['staff']:
+        sid = st['id']
+        row = [rows[sid][str(i + 1)] for i in range(p['days'])]
+        counts = Counter(row)
+        flags = []
+        monthly = defaultdict(list)
+        for i, shift in enumerate(row):
+            flags.append(shifts[sid, i, 'overtime'] if counts['overtime'] else 0)
+            changes.append(1 - shifts[sid, i, shift])
+            for kind in ('off', 'part', 'early', 'late', 'night', 'nightOff', 'overtime'):
+                var = shifts[sid, i, kind]
+                local.add_hint(var, int(kind == shift))
+                monthly[kind].append(var)
+                for t in CHECKPOINTS:
+                    if covers(st, kind, t):
+                        daily[i, t].append(var - int(kind == shift))
+        for kind, terms in monthly.items():
+            if kind not in ('early', 'late'):
+                local.add(sum(terms) == counts[kind])
+        if counts['overtime']:
+            burden_scores.append(_burden_expr(local, flags, baseline[0]))
+        if 2 <= counts['overtime'] <= 4:
+            span, terms = _concentration_terms(local, flags, counts['overtime'])
+            spans.append(span)
+            costs.extend(terms)
+    for terms in daily.values():
+        local.add(sum(terms) == 0)
+    # 中1日・7日間の近接負担を、どの順位でも元の表より大きくしない。
+    for level in range(1, baseline[0] + 1):
+        above = []
+        for score in burden_scores:
+            flag = local.new_bool_var('')
+            local.add(score >= level).only_enforce_if(flag)
+            local.add(score < level).only_enforce_if(flag.Not())
+            above.append(flag)
+        local.add(sum(above) <= sum(s >= level for s in baseline))
+    worst_span = local.new_int_var(0, p['days'], '')
+    local.add_max_equality(worst_span, spans)
+    # 1人の期間不足をほかの職員の細かな日付調整より先に減らす。
+    unit = _crowding_bound(p) + 1
+    concentration = worst_span * unit + sum(costs)
+    local.add(concentration < old_span * unit + original)
+    local.minimize(concentration * (len(changes) + 1) + sum(changes))
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        return rows
+    solver = new_solver(remaining)
+    if solver.solve(local) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return extract(solver)
+    return rows
 
 
 def _cycle_limits(model, p, sid, row, flags):
@@ -158,8 +246,8 @@ def polish(p, rows, seconds):
     daily, choices = defaultdict(list), {}
     changes, severity, rolling = [], [], []
     old_rolling = 0
-    crowding, empty_sections, offset_sections = [], [], []
-    old_crowding, old_empty, old_offset = low_count_totals(p, rows)
+    spans, crowding, empty_sections, offset_sections = [], [], [], []
+    old_span, old_crowding, old_empty, old_offset = low_count_totals(p, rows)
     # 負担が t 件以上の人数を桁ごとに格納する。上位の1人を下位の合計で逆転できない。
     base = len(baseline) + 1
     maximum = baseline[0]
@@ -201,7 +289,9 @@ def polish(p, rows, seconds):
             model.add(score <= level).only_enforce_if(above.Not())
             severity.append(above * base ** level)
         if 2 <= counts['overtime'] <= 4:
-            costs, empty, offset = _low_count_terms(model, flags, counts['overtime'])
+            span, costs = _concentration_terms(model, flags, counts['overtime'])
+            empty, offset = _section_terms(model, flags, counts['overtime'])
+            spans.append(span)
             crowding.extend(costs)
             empty_sections.extend(empty)
             offset_sections.extend(offset)
@@ -213,31 +303,40 @@ def polish(p, rows, seconds):
                     model.add_max_equality(excess, [0, sum(flags[start:start + length]) - cap])
                     rolling.append(excess)
                     old_rolling += max(0, row[start:start + length].count('overtime') - cap)
-    if not changes or not (original_score or old_crowding or old_empty or old_offset or old_rolling):
+    if not changes or not (original_score or old_span or old_crowding or old_empty or old_offset or old_rolling):
         return rows
     for terms in daily.values():
         model.add(sum(terms) == 0)
     rolling_bound = len(rolling) * max(WINDOWS)
     severity, rolling = sum(severity), sum(rolling)
-    best, best_key = rows, (original_score, old_crowding, old_empty, old_offset, old_rolling, 0)
-    # 近い残業の組、空の区間、移動窓、変更マスの順に改善する。
-    detail = sum(crowding) * (len(empty_sections) + 1) + sum(empty_sections)
-    detail = detail * (3 * len(offset_sections) + 1) + sum(offset_sections)
-    detail = detail * (rolling_bound + 1) + rolling
-    detail = detail * (len(changes) + 1) + sum(changes)
-    # 二段に分け、大人数でも桁数の大きい評価値に別の重みを掛けない。
-    for first in ([True, False] if original_score else [False]):
+    worst_span = model.new_int_var(0, p['days'], '')
+    model.add_max_equality(worst_span, [0, *spans])
+    best, best_key = rows, (original_score, old_span, old_crowding, old_empty, old_offset, old_rolling, 0)
+    # 目的を分けて、40人でも重みを掛け合わせた整数が大きくなり過ぎないようにする。
+    unit = _crowding_bound(p) + 1
+    concentration = worst_span * unit + sum(crowding)
+    detail = sum(empty_sections) * (3 * len(offset_sections) + 1) + sum(offset_sections)
+    detail = (detail * (rolling_bound + 1) + rolling) * (len(changes) + 1) + sum(changes)
+    stages = []
+    if original_score:
+        stages.append(('severity', severity))
+    if spans:
+        stages.append(('concentration', concentration))
+    stages.append(('detail', detail))
+    for stage, objective in stages:
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
         model.add(severity <= best_key[0])
-        model.minimize(severity if first else detail)
+        if stage == 'detail':
+            model.add(concentration <= best_key[1] * unit + best_key[2])
+        model.minimize(objective)
         solver = cp_model.CpSolver()
         solver.parameters.num_search_workers = 1
-        solver.parameters.max_time_in_seconds = remaining * (0.65 if first else 1)
+        solver.parameters.max_time_in_seconds = remaining * (1 if stage == 'detail' else 0.6)
         if solver.solve(model) not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             continue
-        key = (solver.value(severity), solver.value(sum(crowding)), solver.value(sum(empty_sections)),
+        key = (solver.value(severity), solver.value(worst_span), solver.value(sum(crowding)), solver.value(sum(empty_sections)),
                solver.value(sum(offset_sections)), solver.value(rolling), solver.value(sum(changes)))
         if key < best_key:
             best_key = key

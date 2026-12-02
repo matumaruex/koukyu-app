@@ -8,7 +8,7 @@ import unittest
 from ortools.sat.python import cp_model
 from solver.background_normal import rank
 from solver.input_data import normalize
-from solver.overtime_spacing import burden, polish, profile, low_count_totals, placement_cost
+from solver.overtime_spacing import burden, polish, profile, low_count_totals, placement_cost, refine_placement
 from solver.service import dispatch, initial_rank
 from solver.tests.test_monthly_allocation import exchange_fixture
 
@@ -54,7 +54,7 @@ class OvertimeSpacingTests(unittest.TestCase):
                 for dates in (clustered, spread):
                     flags = [int(i in dates) for i in range(1, days + 1)]
                     rows = {'a': {str(i + 1): 'overtime' if flag else 'off' for i, flag in enumerate(flags)}}
-                    crowding, empty, offset = low_count_totals(p, rows)
+                    span, crowding, empty, offset = low_count_totals(p, rows)
                     costs.append(crowding)
                     model = cp_model.CpModel()
                     shifts = {('a', i, 'overtime'): flag for i, flag in enumerate(flags)}
@@ -64,7 +64,7 @@ class OvertimeSpacingTests(unittest.TestCase):
                     self.assertEqual(solver.solve(model), cp_model.OPTIMAL)
                     self.assertEqual(solver.value(guide), empty + offset)
                     if count not in (2, 3, 4):
-                        self.assertEqual((crowding, empty, offset), (0, 0, 0))
+                        self.assertEqual((span, crowding, empty, offset), (0, 0, 0, 0))
                 if 2 <= count <= 4:
                     self.assertGreater(costs[0], costs[1])
                     self.assertEqual(empty, 0)
@@ -83,12 +83,44 @@ class OvertimeSpacingTests(unittest.TestCase):
                 old, new = map(str, move)
                 rows['a'][new], rows['b'][old], rows['b'][new] = 'early', 'early', 'overtime'
                 improved = polish(p, rows, 1)
-                self.assertLess(low_count_totals(p, improved)[0], low_count_totals(p, rows)[0])
+                self.assertLess(low_count_totals(p, improved)[:2], low_count_totals(p, rows)[:2])
                 self.assertEqual(improved['a'][new], 'overtime')
                 self.assertEqual(improved['b'][old], 'overtime')
                 p['locked'] = {'a': {int(old): 'overtime'}}
                 self.assertEqual(polish(p, rows, 1), rows)
                 p['locked'] = {}
+
+    def test_placement_can_exchange_workdays_to_break_a_seventeen_day_cluster(self):
+        raw = {'year': 2026, 'month': 12, 'staff': [
+            {'id': sid, 'type': 'full', 'canOvertime': True} for sid in ('a', 'b')]}
+        p = normalize(raw)
+        shifts = ('off', 'early', 'late', 'night', 'nightOff', 'part', 'overtime')
+        model = cp_model.CpModel()
+        x, rows = {}, {}
+        for sid, dates in [('a', [8, 16, 24]), ('b', [3])]:
+            rows[sid] = {}
+            for i in range(31):
+                for kind in shifts:
+                    x[sid, i, kind] = model.new_bool_var('')
+                    if kind not in ('off', 'overtime'):
+                        model.add(x[sid, i, kind] == 0)
+                model.add_exactly_one(x[sid, i, kind] for kind in shifts)
+                rows[sid][str(i + 1)] = 'overtime' if i + 1 in dates else 'off'
+        for day in (16, 24):
+            model.add(x['a', day - 1, 'overtime'] == 1)
+        def extract(solver):
+            return {sid: {str(i + 1): 'overtime' if solver.value(x[sid, i, 'overtime']) else 'off'
+                          for i in range(31)} for sid in rows}
+        def new_solver(seconds):
+            solver = cp_model.CpSolver()
+            solver.parameters.max_time_in_seconds = seconds
+            solver.parameters.num_search_workers = 1
+            return solver
+        improved = refine_placement(model, p, x, rows, new_solver, extract, 2)
+        self.assertEqual([int(d) for d, v in improved['a'].items() if v == 'overtime'], [3, 16, 24])
+        self.assertEqual([int(d) for d, v in improved['b'].items() if v == 'overtime'], [8])
+        model.add(x['a', 7, 'overtime'] == 1)
+        self.assertEqual(refine_placement(model, p, x, rows, new_solver, extract, 2), rows)
 
     def test_local_and_published_compare_worst_then_second_then_rolling_windows(self):
         def candidate(scores, rolling):
@@ -100,8 +132,8 @@ class OvertimeSpacingTests(unittest.TestCase):
             r['allocation'].update(overtimeEmptyThirds=empty, overtimeShortGaps=short)
         # ほかの条件が同じなら、細部や移動窓で高得点でも、半月への集中が強い表を後にする。
         first, second = candidate([4, 0, 0], 8), candidate([4, 0, 0], 0)
-        first['allocation'].update(overtimeCrowding=0, overtimeEmptySections=0, minor=20)
-        second['allocation'].update(overtimeCrowding=8, overtimeEmptySections=0, minor=0)
+        first['allocation'].update(overtimeSpanDeficit=0, overtimeCrowding=0, overtimeEmptySections=0, minor=20)
+        second['allocation'].update(overtimeSpanDeficit=0, overtimeCrowding=8, overtimeEmptySections=0, minor=0)
         results.extend([first, second])
         ranks = [rank(r) for r in results]
         script = 'console.log(JSON.stringify(' + json.dumps(results) + '.map(require("./public/creation-workflow.js").rank)))'

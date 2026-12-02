@@ -9,7 +9,7 @@ def allocation_rank(m):
     if 'overtimeSpacingProfile' in m:
         values.extend([m.get('extraOffSpread') or 0, *m['overtimeSpacingProfile']])
         if 'overtimeCrowding' in m:
-            values.extend([m['overtimeCrowding'], m['overtimeEmptySections']])
+            values.extend([m['overtimeSpanDeficit'], m['overtimeCrowding'], m['overtimeEmptySections']])
     values.append(m.get('minor') or 0)
     if 'overtimeSpacingProfile' in m:
         if 'overtimeEmptyThirds' in m:
