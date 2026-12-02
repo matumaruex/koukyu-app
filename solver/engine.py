@@ -134,8 +134,6 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
-    if resume is not None and resume.get('historyPolicy') != p['historyPolicy']:
-        resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
 
     if resume is not None and (resume.get('staffingTargetFirst', False) != p['staffingTargetFirst']
                                    or resume.get('abDistribution', False) != p['abDistribution']
@@ -251,6 +249,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     overtime_scaled = []
     ot_scales = overtime_scales(p)
     ot_offsets = offsets(p, ot_scales)
+    history_policy = p['historyPolicy']
     for i, st in enumerate(p['staff']):
         sid = st['id']
         label = f'職員{i + 1}'
@@ -260,6 +259,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         limit = st['maxConsecutive'] or 3
         extensions = []
         overs = []
+        eligible_extensions = []
+        # 前期末ですでに＋1に達した連勤には、今期分の許可を使えない。
+        carried_extension = (allow_rule_exceptions and st['allowConsecutivePlus1']
+                             and all(working(sid, t) for t in range(-limit - 1, 0)))
+        if carried_extension:
+            history_policy = (p['historyPolicy'] or 'seven-day') + '+carry-1'
         flexible = (allow_rule_exceptions and st['type'] != 'part' and st['dayShiftFlexible']
                     and st['dayShiftType'] != 'both')
         for d in range(n):
@@ -342,6 +347,11 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 over = model.new_bool_var(f'{sid}_over_limit_{d}')
                 model.add(window - limit <= over)
                 overs.append(over)
+                if carried_extension:
+                    # 今期中にちょうど「上限＋1」に達した日だけが、月1回の許可の対象。
+                    extension = model.new_bool_var(f'{sid}_eligible_extension_{d}')
+                    model.add(window - working(sid, d - limit - 1) >= limit + 1).only_enforce_if(extension)
+                    eligible_extensions.append(extension)
             elif st['allowConsecutivePlus1']:
                 extra = model.new_bool_var(f'{sid}_extension_{d}')
                 model.add(window == limit + 1).only_enforce_if(extra)
@@ -356,7 +366,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             if st['allowConsecutivePlus1']:
                 # ＋1を許可した人は、上限を1日超える分を月1回まで違反に数えない。
                 used = model.new_bool_var(f'{sid}_plus_one_used')
-                model.add(used <= sum(overs))
+                model.add(used <= sum(eligible_extensions if carried_extension else overs))
                 rule_violations.append(sum(overs) - used)
             else:
                 rule_violations.append(sum(overs))
@@ -608,6 +618,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     initial_shortage = sum(e['required'] - e['actual'] for e in validate(raw, initial_assignments)
                            if e['code'] in ('coverage', 'night_coverage')) if initial_metric is not None else 0
     preserved_night_spread = None
+    if resume is not None and resume.get('historyPolicy') != history_policy:
+        resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     preserved_extra = initial_metric['commonExtraDaysOff'] if initial_metric is not None and resume is None else None
     if resume is not None:
         preserved_extra = resume.get('preservedCommonExtraDaysOff')
@@ -927,8 +939,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 quality_result['info']['resume']['restStreakPolicy'] = streak_policy
             if isolated_policy:
                 quality_result['info']['resume']['isolatedWorkPolicy'] = isolated_policy
-            if p['historyPolicy']:
-                quality_result['info']['resume']['historyPolicy'] = p['historyPolicy']
+            if history_policy:
+                quality_result['info']['resume']['historyPolicy'] = history_policy
         solver, status = quality_result['solver'], quality_result['status']
         phase_candidate = quality_result['candidate']
         if status == cp_model.INFEASIBLE and phase_candidate is not None:

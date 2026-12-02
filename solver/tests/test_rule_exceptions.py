@@ -33,6 +33,27 @@ class RuleExceptionTests(unittest.TestCase):
         self.assertEqual(r['exceptionCount'], 1)
         self.assertEqual([e['code'] for e in r['ruleExceptions']], ['consecutive_plus_one'])
 
+    def test_carried_extension_only_discounts_a_new_run_in_this_period(self):
+        for first_shift in ('off', 'early'):
+            for new_run in (False, True):
+                with self.subTest(first_shift=first_shift, new_run=new_run):
+                    raw = six_staff()
+                    raw['maxConsecutiveOff'] = 3
+                    raw['staff'][0]['allowConsecutivePlus1'] = True
+                    raw['history']['s0'] = ['off'] + ['early'] * 4
+                    locked = {str(d): 'early' if d % 2 else 'off' for d in range(1, 31)}
+                    locked['1'] = first_shift
+                    if new_run:
+                        locked.update({str(d): 'early' for d in range(3, 7)})
+                        locked['7'] = 'off'
+                    raw['locked'] = {'s0': locked}
+                    result = dispatch(dict(SCREEN, input=raw))
+                    self.assertIn('assignments', result, result)
+                    expected = [('consecutive', 1)] if first_shift == 'early' else []
+                    errors = validate(raw, result['assignments'])
+                    self.assertEqual([(e['code'], e.get('day')) for e in errors], expected)
+                    self.assertEqual(result.get('exceptionCount', 0), len(expected))
+
     def test_opposite_day_shift_only_for_staff_who_allow_it(self):
         raw = six_staff()
         raw['staff'][1]['dayShiftType'] = 'early'
