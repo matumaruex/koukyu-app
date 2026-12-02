@@ -7,6 +7,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 from ortools.sat.python import cp_model
+from .early_streak import EARLY_SHIFTS, three_day_limits
 from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
 from . import ab_distribution, overtime_spacing
@@ -126,6 +127,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         return {'status': 'INVALID_INPUT', 'errors': [str(exc)]}
 
     # 公平性の数え方が異なる旧版の続きからは、段階と最少証明を引き継がない。
+    early_streak_staff = sorted(st['id'] for st in p['staff'] if st['noThreeEarly'])
+    if resume is not None and resume.get('noThreeEarlyStaff', []) != early_streak_staff:
+        resume = None
     if p['restCountBalance'] and resume is not None and resume.get('restBalancePolicy') != 'actual-rest-1':
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightDistributionPolicy') != (DISTRIBUTION_POLICY if p['nightDistribution'] else None):
@@ -268,6 +272,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                              and all(working(sid, t) for t in range(-limit - 1, 0)))
         if carried_extension:
             history_policy = (p['historyPolicy'] or 'seven-day') + '+carry-1'
+        if st['noThreeEarly']:
+            flags = (sum(x[sid, d, shift] for shift in EARLY_SHIFTS) for d in range(n))
+            for constraint in three_day_limits(p['history'][sid], flags):
+                required(constraint, sid + '_three_early', label + 'のA・A残は連続2日まで')
         flexible = (allow_rule_exceptions and st['type'] != 'part' and st['dayShiftFlexible']
                     and st['dayShiftType'] != 'both')
         for d in range(n):
@@ -953,6 +961,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 quality_result['info']['resume']['nightConsecutivePolicy'] = 'exclude-night-1'
             if streak_policy:
                 quality_result['info']['resume']['restStreakPolicy'] = streak_policy
+            if early_streak_staff:
+                quality_result['info']['resume']['noThreeEarlyStaff'] = early_streak_staff
             if isolated_policy:
                 quality_result['info']['resume']['isolatedWorkPolicy'] = isolated_policy
             if history_policy:

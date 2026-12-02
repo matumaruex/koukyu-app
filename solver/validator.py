@@ -76,6 +76,8 @@ def validate(raw, assignments):
             dt = p['start'] + timedelta(days=day - 1)
             run = run + 1 if shift not in ('off', 'nightOff') and not (shift == 'night' and st['excludeNightFromConsecutive']) else 0
             if current:
+                if st['noThreeEarly'] and all(s in ('early', 'overtime') for s in all_days[i - 2:i + 1]):
+                    fail('three_early', sid, day, 'A・A残が3日連続しています。')
                 if run > limit + (1 if st['allowConsecutivePlus1'] else 0):
                     fail('consecutive', sid, day, f'{run} consecutive days')
                     errors[-1].update(actual=run, limit=limit, plusOne=st['allowConsecutivePlus1'])
