@@ -5,7 +5,7 @@ from .night_distribution import bound as distribution_bound, report as distribut
 from .overtime_distribution import bound as overtime_distribution_bound, report as overtime_distribution_report, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 from .overtime_spacing import profile as spacing_profile, low_count_totals
 
-POLICY = 'quality-first-24'
+POLICY = 'quality-first-25'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'

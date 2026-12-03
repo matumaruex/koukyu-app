@@ -2,6 +2,7 @@
 from time import monotonic
 
 from ortools.sat.python import cp_model
+from .early_streak import three_day_limits
 
 WINDOW = 10
 
@@ -10,7 +11,7 @@ def _daily(p, rows):
     for st in p['staff']:
         if st['type'] != 'part' and st['dayShiftType'] == 'both':
             sid = st['id']
-            yield sid, [rows[sid][str(d)] for d in range(1, p['days'] + 1)]
+            yield st, [rows[sid][str(d)] for d in range(1, p['days'] + 1)]
 
 
 def _limit(total, days):
@@ -36,7 +37,8 @@ def polish(p, rows, seconds):
     model = cp_model.CpModel()
     daily = [[] for _ in range(p['days'])]
     variables, changes, excesses = {}, [], []
-    for sid, row in _daily(p, rows):
+    for st, row in _daily(p, rows):
+        sid = st['id']
         early = []
         for i, shift in enumerate(row):
             day = i + 1
@@ -50,6 +52,10 @@ def polish(p, rows, seconds):
                 early.append(var)
             else:
                 early.append(is_early)
+        if st['noThreeEarly']:
+            flags = (a + int(shift == 'overtime') for shift, a in zip(row, early))
+            for constraint in three_day_limits(p['history'][sid], flags):
+                model.add(constraint)
         model.add(sum(early) == row.count('early'))
         cap_a = _limit(row.count('early'), len(row))
         cap_b = _limit(row.count('late'), len(row))

@@ -4,6 +4,7 @@ from itertools import combinations
 from time import monotonic
 
 from ortools.sat.python import cp_model
+from .early_streak import EARLY_SHIFTS, three_day_limits
 
 from .overtime_cycles import carry_in
 from .overtime_distribution import WINDOWS
@@ -279,6 +280,12 @@ def polish(p, rows, seconds):
                     model.add_hint(var, int(shift == s))
                 flag = cell['overtime']
             flags.append(flag)
+        if st['noThreeEarly']:
+            flags_a = (sum(choices[sid, day].get(s, 0) for s in EARLY_SHIFTS)
+                       if (sid, day) in choices else int(shift in EARLY_SHIFTS)
+                       for day, shift in enumerate(row, 1))
+            for constraint in three_day_limits(p['history'][sid], flags_a):
+                model.add(constraint)
         for terms in monthly.values():
             model.add(sum(terms) == 0)
         _cycle_limits(model, p, sid, row, flags)
