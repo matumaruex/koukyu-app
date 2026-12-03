@@ -15,7 +15,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  h.eval("schedule().assignments={a:{'1':'overtime','2':'off','7':'off'},b:{'1':'early'}};schedule().workSignature=inputData().signature;render()");
  const values=Object.fromEntries(h.values),work=JSON.parse(values.koukyu_v4_work),table=work.schedules['2026-10'];
  delete table.workSnapshot;
- table.workSignature=table.workSignature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace('rules-3.101:','rules-3.58:').replace(',"overtimeDistribution":true','');
+ table.workSignature=table.workSignature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace('rules-3.102:','rules-3.58:').replace(',"overtimeDistribution":true','');
  table.meta={status:'OPTIMAL',optimizationPolicy:'quality-first-14',signature:table.workSignature,allocation:{minimumOvertimeProven:true}};
  const reopened=harness(null,{current:JSON.parse(values.koukyu_v4_data),stored:{...values,koukyu_v4_work:JSON.stringify(work)}});
  assert(reopened.get('hasTable()'));assert(reopened.get('workChanged()'));assert.equal(reopened.get('metadata()'),null);
