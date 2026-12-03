@@ -5,7 +5,7 @@ const source=fs.readFileSync(path.join(__dirname,'../../public/mobile.js'),'utf8
 assert(!source.includes('function nightRestRequestControl'));
 assert(!source.includes('function setNightRestRequired'));
 assert(!source.includes('この職員の希望休は、できるだけ夜勤後にする'));
-const functions=['baseInputData','inputData','metadata'].map(name=>source.split('\n').find(line=>line.startsWith(`function ${name}(`))).join('\n');
+const functions=['baseInputData','inputData','windowNightSignature','workInputSignature','metadata'].map(name=>source.split('\n').find(line=>line.startsWith(`function ${name}(`))).join('\n');
 const staff=[{id:'a',name:'職員A',type:'full',nightShiftType:'all',monthlyDaysOff:9},
  {id:'b',name:'職員B',type:'full',nightShiftType:'none',monthlyDaysOff:9},
  {id:'c',name:'職員C',type:'part',nightShiftType:'none',monthlyDaysOff:9},
@@ -23,8 +23,8 @@ assert.deepEqual(Object.values(first.map),['a','b','c']);
 assert.deepEqual(first.p.requests.s0,[6]);
 saved.nightRestRequiredStaff=['a'];
 assert.equal(ctx.inputData().signature,first.signature);
-assert(first.signature.startsWith('rules-3.103:'));
-saved.meta={status:'OPTIMAL',signature:first.signature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace('rules-3.103:','rules-3.12:')};
+assert(first.signature.startsWith('rules-3.104:'));
+saved.meta={status:'OPTIMAL',signature:first.signature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.12:')};
 assert.equal(ctx.metadata(),null);
 assert.deepEqual(saved.requests.a,[6]);
 assert.deepEqual(saved.assignments.a,{'6':'off'});

@@ -40,8 +40,54 @@ class Progress(cp_model.CpSolverSolutionCallback):
             self.improvements += 1
 
 
+def _major_ready(p, rows, priority_proven, overtime_proven, overtime_spread_proven):
+    if rows is None:
+        return False
+    m = metrics(p, rows)
+    balanced = (arithmetic_proven(m) if not m['overtimeProportional'] or m.get('overtimePreferred')
+                else overtime_spread_proven)
+    return bool(priority_proven and overtime_proven and balanced and m['extraOffSpread'] == 0)
+
+
+def reconcile_proofs(result, p, before, rows):
+    """仕上げ後の表に適用できる探索の証明だけを残す。"""
+    active = result['activeStages']
+    proof_scope = result['proofScope']
+    proofs = result['proofValues']
+    scopes = {name: proof_scope(name, rows) for name in active}
+    invalid = next((name for name in active if name in proofs and proofs[name] != scopes[name]), None)
+    info = result['info']
+    pending = (info.get('resume') or {}).get('stage')
+    conditions_changed = 'conditions' in scopes and scopes['conditions'] != proof_scope('conditions', before)
+    if 'conditions' in scopes:
+        result['priorityValue'] = scopes['conditions'][0]
+    if conditions_changed or invalid == 'conditions':
+        result['priorityBound'] = None
+    if invalid or scopes['placement'] != proof_scope('placement', before):
+        result['lowerBound'] = None
+    if invalid is None:
+        if pending in scopes and scopes[pending] != proof_scope(pending, before):
+            info['resume']['idle'] = 0
+        return
+
+    retained = {name: proofs[name] for name in active[:active.index(invalid)] if name in proofs}
+    restart = min(invalid, pending, key=STAGES.index) if pending else invalid
+    priority_proven = 'conditions' not in active or 'conditions' in retained
+    overtime_proven = priority_proven and 'overtime' in retained
+    spread_proven = 'overtime_fairness' in retained
+    result.update(proofValues=retained, priorityProven=priority_proven,
+                  overtimeProven=overtime_proven, overtimeSpreadProven=spread_proven)
+    if result['status'] == cp_model.OPTIMAL:
+        result['status'] = cp_model.FEASIBLE
+    info.update(done=False, continueRecommended=True, reason=f'{restart}_unconfirmed',
+                unconfirmedStages=[name for name in active if name not in retained],
+                majorQualityReady=_major_ready(p, rows, priority_proven, overtime_proven, spread_proven),
+                resume={'stage': restart, 'idle': 0, 'proven': dict.fromkeys(retained, True), 'proofValues': retained})
+
+
 def search(model, p, *, seconds, priority, objective, overtime, new_solver,
-           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None, placement_addend=None, refine_placement=None):
+           extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None,
+           surplus=None, placement_addend=None, refine_placement=None, rank_of=None):
     limits = dict(IDLE_SECONDS, **(idle_seconds or {}))
     start = time.monotonic()
     resume = resume or {}
@@ -66,6 +112,8 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         return max(0.0, seconds - (time.monotonic() - start))
 
     def rank(a):
+        if rank_of is not None:
+            return rank_of(a)
         upper = priority_of(a) if priority is not None else 0
         if p.get('overtimeSpacing'):
             return upper, allocation_rank(metrics(p, a))
@@ -89,12 +137,20 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
 
     def check_proofs():
         # 別の候補や旧版の数値なしの証明を、今の表へ付け替えない。
-        for name in list(proven):
-            if candidate is None or proof_values.get(name) != proof_scope(name, candidate):
+        invalid = None
+        for name in STAGES:
+            if name in proven and ((invalid is not None and rank_of is not None)
+                                   or candidate is None or proof_values.get(name) != proof_scope(name, candidate)):
                 proven.pop(name, None)
                 proof_values.pop(name, None)
+                invalid = invalid or name
+        return invalid
 
-    check_proofs()
+    invalid = check_proofs()
+    if stage not in STAGES:
+        stage = 'conditions'
+    if rank_of is not None and invalid is not None and STAGES.index(invalid) <= STAGES.index(stage):
+        stage, idle = invalid, 0
 
     def hints():
         model.clear_hints()
@@ -152,7 +208,13 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
             thread.join()
         if status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             found = extract(solver)
-            if candidate is None or rank(found) <= rank(candidate):
+            if candidate is None or found == candidate:
+                adopt = True
+            else:
+                found_rank, incumbent_rank = rank(found), rank(candidate)
+                # 新方式では勤務が異なる同点候補へ切り替えない。同じ値の証明はこの表に付けられる。
+                adopt = found_rank < incumbent_rank or (rank_of is None and found_rank == incumbent_rank)
+            if adopt:
                 candidate = found
                 actual_candidate = True
             check_proofs()
@@ -161,8 +223,6 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
                        'hintSeconds': round(hint_seconds, 3)})
         return progress, bool(stalled)
 
-    if stage not in STAGES:
-        stage = 'conditions'
     for name in STAGES[STAGES.index(stage):]:
         expression = exprs[name]
         if expression is None:
@@ -201,6 +261,9 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         if name == 'placement' and placement_addend is not None:
             objective = objective + placement_addend()
             exprs[name] = expression = objective
+            if remaining() <= 0.001:
+                pending = name
+                break
         if name == 'placement' and candidate is not None:
             model.add(objective <= quality_value(p, candidate))
         progress, stalled = run(name, expression, idle)
@@ -249,12 +312,7 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
     overtime_proven = priority_proven and bool(proven.get('overtime'))
     # 固定した合計での回数差の証明。合計自体が最少との証明は要求しない。
     overtime_spread_proven = bool(proven.get('overtime_fairness'))
-    major_ready = False
-    if candidate is not None:
-        m = metrics(p, candidate)
-        balanced = (arithmetic_proven(m) if not m['overtimeProportional'] or m.get('overtimePreferred')
-                    else overtime_spread_proven)
-        major_ready = (priority_proven and overtime_proven and balanced and m['extraOffSpread'] == 0)
+    major_ready = _major_ready(p, candidate, priority_proven, overtime_proven, overtime_spread_proven)
     keep_going = not done and status != cp_model.INFEASIBLE
     reason = ('confirmed' if done and all_proven else 'stalled' if done
               else 'infeasible' if status == cp_model.INFEASIBLE
@@ -264,6 +322,9 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
             'priorityValue': priority_of(candidate) if candidate is not None and priority is not None else None,
             'overtimeProven': overtime_proven, 'overtimeSpreadProven': overtime_spread_proven,
             'lowerBound': lower_bound, 'priorityBound': priority_bound,
+            'activeStages': tuple(k for k in STAGES if exprs[k] is not None),
+            'proofScope': proof_scope,
+            'proofValues': {name: proof_values[name] for name in proven if proven[name]},
             'seconds': time.monotonic() - start,
             'info': {'stages': stages, 'done': done, 'unconfirmedStages': unconfirmed, 'majorQualityReady': bool(major_ready),
                      'continueRecommended': bool(keep_going),

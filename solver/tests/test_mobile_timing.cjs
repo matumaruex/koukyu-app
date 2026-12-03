@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.c
 const raw={staff:[{id:'local',name:'職員',type:'full',nightShiftType:'all'}],schedules:{}};
 function result(ot,{done=false,stage='overtime',short}={}){return {status:short===undefined?'FEASIBLE':'DRAFT',assignments:{s0:{'1':'off'}},seconds:60,
  ...(short===undefined?{}:{staffingShortfallTotal:short}),
- allocation:{overtimeTotal:ot,nightSpread:0},search:{done,continueRecommended:!done,resume:done?null:{stage,idle:3,proven:{}}},boundaryComplete:true,optimizationPolicy:'quality-first-26'};}
+ allocation:{overtimeTotal:ot,nightSpread:0},search:{done,continueRecommended:!done,resume:done?null:{stage,idle:3,proven:{}}},boundaryComplete:true,optimizationPolicy:'quality-first-27'};}
 const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
 (async()=>{
  // 段階が終わるまで続きを呼び、前回の表と再開位置を渡す。新規と改善、既存の表あり・なし。
@@ -91,6 +91,13 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
  await nights.ctx.generate();assert(nights.nodes.view.text.includes('夜勤に入れる人がいない日：10月18日（日）〜10月20日（火）、10月25日（日）'));
  const unknown=harness(raw);await unknown.ctx.generate();assert.equal(unknown.calls.length,8);assert(unknown.nodes.notice.textContent.includes('不可能と判定したわけではありません'));
  let n=0;const failure=harness(raw,{response:async()=>{if(n++)throw Error('offline');return result(3);}});await failure.ctx.generate();assert.equal(failure.get('hasTable()'),true);assert.equal(failure.get('schedule().meta.allocation.overtimeTotal'),3);assert(failure.nodes.notice.textContent.includes('確認済み'));
+ // 公開版と同じ処理エラー応答をローカル版で受け取った場合も、確認済みの表を残す。
+ n=0;const workerFailure=harness(raw,{response:async()=>n++?{status:'WORKER_ERROR',seconds:0}:result(3)});
+ workerFailure.eval("window.location={hostname:'127.0.0.1'}");
+ await workerFailure.ctx.generate();
+ assert.equal(workerFailure.calls.length,2);
+ assert.equal(workerFailure.get('schedule().meta.allocation.overtimeTotal'),3);
+ assert(workerFailure.nodes.notice.textContent.includes('確認済み'));
  // 悪化した応答は採用せず、その段階情報も使わない（いちばん良い表から最初の段階をやり直す）。
  n=0;const worse=harness(raw,{response:async()=>result(n++?5:3,{done:n>2})});await worse.ctx.generate();
  assert.equal(worse.get('schedule().meta.allocation.overtimeTotal'),3);assert.equal(worse.calls[2].resume,undefined);

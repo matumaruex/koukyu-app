@@ -3,10 +3,12 @@ from .engine import solve
 from .input_data import normalize
 from .validator import validate
 from .night_preferences import report
+from .night_distribution import report as distribution_report
 from .quality_search import STAGES
 from .rest_blocks import report as rest_report
 from .isolated_work import count as isolated_count, POLICY as ISOLATED_POLICY
 from .rest_streak import count as streak_count, POLICY as STREAK_POLICY
+from .table_rank import table_rank
 
 ADAPTIVE_MIN_SECONDS = 15
 ADAPTIVE_AFTER_FIRST = 10
@@ -28,6 +30,8 @@ def dispatch(payload, *, _deadline=None):
             result = {'status': 'INVALID' if errors else 'VALID', 'validationErrors': errors, 'boundaryComplete': p['boundaryComplete'], 'historyVerification': p['historyVerification']}
             if not any(e['code'] == 'structure' for e in errors):
                 result['nightRestPreferences'] = report(p, payload['assignments'])
+                if p['nightGapSpacing']:
+                    result['nightDistribution'] = distribution_report(p, payload['assignments'])
                 if p['maxConsecutiveOff']:
                     count = streak_count(p, payload['assignments'])
                     result['restStreak'] = {'limit': 3, 'count': count, 'proven': count == 0, 'policy': STREAK_POLICY}
@@ -90,35 +94,15 @@ def dispatch(payload, *, _deadline=None):
 
 def initial_rank(raw, p, rows):
     # 手編集した表・旧保存表にも、現在の条件で採点した比較元を用意する。
-    from .allocation import metrics
-    from .ab_distribution import penalty
-    from .background_normal import rank
-    from .validator import exception_count, rest_exception_count
-    from .overtime_cycles import report as cycle_report
     errors = validate(raw, rows)
-    by_code = {e['code']: e for e in errors}
-    allocation = metrics(p, rows)
-    if p['abDistribution']:
-        allocation['abDistributionPenalty'] = penalty(p, rows)
-    return rank({
-        'restExceptionCount': rest_exception_count(errors),
-        'exceptionCount': exception_count(p, errors),
-        'nightRemainderExceptions': by_code.get('night_remainder', {}).get('exceptions', 0),
-        'restBalanceExceptions': by_code.get('rest_balance', {}).get('count', 0),
-        'isolatedWorkExceptions': isolated_count(p, rows),
-        'restStreakExceptions': streak_count(p, rows),
-        'staffingShortfallTotal': sum(e['required'] - e['actual'] for e in errors if e['code'] in ('coverage', 'night_coverage')),
-        'nightShortfallTotal': sum(e['required'] - e['actual'] for e in errors if e['code'] == 'night_coverage'),
-        'overtimeCycleExcess': (cycle_report(p, rows) or {}).get('excess', 0),
-        'nightRestPreferences': report(p, rows),
-        'allocation': allocation,
-    })
+    rows = {sid: {str(day): shift for day, shift in row.items()} for sid, row in rows.items()}
+    return table_rank(p, rows, errors)
 
 
 def check_resume(value, quality_first):
     if value is None:
         return None
-    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution', 'overtimeSpacing', 'noThreeEarlyStaff'}:
+    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'optimizationPolicy', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution', 'overtimeSpacing', 'noThreeEarlyStaff'}:
         raise ValueError('resume の形式を確認してください。')
     if value.get('stage') not in STAGES:
         raise ValueError('resume.stage を確認してください。')
@@ -149,6 +133,9 @@ def check_resume(value, quality_first):
     policy = value.get('restBalancePolicy')
     if policy is not None and (not isinstance(policy, str) or len(policy) > 40):
         raise ValueError('resume.restBalancePolicy を確認してください。')
+    optimization_policy = value.get('optimizationPolicy')
+    if optimization_policy is not None and (not isinstance(optimization_policy, str) or len(optimization_policy) > 40):
+        raise ValueError('resume.optimizationPolicy を確認してください。')
     distribution_policy = value.get('nightDistributionPolicy')
     if distribution_policy is not None and (not isinstance(distribution_policy, str) or len(distribution_policy) > 40):
         raise ValueError('resume.nightDistributionPolicy を確認してください。')
@@ -173,6 +160,7 @@ def check_resume(value, quality_first):
             **({'noThreeEarlyStaff': early_staff} if early_staff else {}),
             **({'abDistribution': True} if value.get('abDistribution') else {}),
             **({'staffingTargetFirst': True} if value.get('staffingTargetFirst') else {}),
+            **({'optimizationPolicy': optimization_policy} if optimization_policy is not None else {}),
             **({'restBalancePolicy': policy} if policy is not None else {}),
             **({'nightDistributionPolicy': distribution_policy} if distribution_policy is not None else {}),
             **({'overtimeDistributionPolicy': overtime_distribution_policy} if overtime_distribution_policy is not None else {}),

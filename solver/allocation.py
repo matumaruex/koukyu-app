@@ -6,10 +6,21 @@ from .overtime_distribution import bound as overtime_distribution_bound, report 
 from .overtime_spacing import profile as spacing_profile, low_count_totals
 
 POLICY = 'quality-first-26'
+NIGHT_GAP_POLICY = 'quality-first-27'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'
 CHECKPOINTS = (420, 600, 1065)
+
+
+def optimization_policy(p):
+    if p.get('nightGapSpacing'):
+        return NIGHT_GAP_POLICY
+    if p.get('overtimeSpacing'):
+        return POLICY
+    if p.get('abDistribution'):
+        return AB_POLICY
+    return STAFFING_POLICY if p.get('staffingTargetFirst') else LEGACY_POLICY
 
 
 def covers(st, shift, checkpoint):
@@ -150,7 +161,7 @@ def metrics(p, assignments):
     distribution = distribution_report(p, assignments)
     overtime_distribution = overtime_distribution_report(p, assignments)
     minor += (sum(v * v for v in ot.values()) + balance
-              + DISTRIBUTION_WEIGHT * distribution['penalty'])
+              + DISTRIBUTION_WEIGHT * distribution.get('combinedPenalty', distribution['penalty']))
     if not p.get('overtimeSpacing'):
         minor += OVERTIME_DISTRIBUTION_WEIGHT * overtime_distribution['penalty']
     spacing = {}

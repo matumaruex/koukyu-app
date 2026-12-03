@@ -15,12 +15,12 @@ function rank(r){const m=r.allocation||{};
  const distribution=m.overtimeSpacingProfile?[m.overtimeEmptyThirds,m.overtimeDistributionPenalty||0,m.overtimeShortGaps].filter(Number.isInteger):[];
  const allocationOrder=m.staffingTargetFirst?[surplus,ot,balance]:[ot,balance,surplus];
  return [r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
-function compareRanks(x,y){for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]-y[i];return 0;}
+function compareRanks(x,y){for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
 function compare(a,b){const quality=compareRanks(rank(a),rank(b));if(quality)return quality;
  // 同じ品質なら、既に確認できた最少証明を時間切れの応答で失わない。
- const proof=r=>[r.status==='OPTIMAL',!!r.preferencePriorityProven,!!r.allocation?.minimumOvertimeProven,!!r.overtimeFairness?.minimumSpreadProven,!!r.shortfallProvenMinimum,!!r.nightFairness?.minimumSpreadProven];
+ const proof=r=>[r.status==='OPTIMAL'||r.status==='DRAFT'&&r.solverStatus==='OPTIMAL',!!r.preferencePriorityProven,!!r.allocation?.minimumOvertimeProven,!!r.overtimeFairness?.minimumSpreadProven,!!r.shortfallProvenMinimum,!!r.nightFairness?.minimumSpreadProven];
  const u=proof(a),v=proof(b);for(let i=0;i<u.length;i++)if(u[i]!==v[i])return Number(v[i])-Number(u[i]);return 0;}
-function candidate(r){return r&&r.assignments&&['OPTIMAL','FEASIBLE','DRAFT'].includes(r.status);}
+function candidate(r){return r?.assignments&&Object.keys(r.assignments).length>0&&['OPTIMAL','FEASIBLE','DRAFT'].includes(r.status);}
 async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true,onExtend=()=>{},improvement=false,compareInitial=false}){
  let initialRank=null,best=null,last=null,seconds=0,error=null,resume=null,done=false,shortfallBound=null;const rounds=[];
  while(MAX_SECONDS-seconds>0.1){
@@ -36,8 +36,11 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
     ...(Array.isArray(r.search?.unconfirmedStages)?{unconfirmedStages:r.search.unconfirmedStages}:{})});
    // 理論上の下限は回を重ねても有効なので、いちばん高い値を使う。
    if(Number.isInteger(r.shortfallLowerBound))shortfallBound=Math.max(shortfallBound??0,r.shortfallLowerBound);
-   const improved=candidate(r)&&(!best||compare(r,best)<=0);
+   const improved=candidate(r)&&(!best||(input.nightGapSpacing===true
+    ?compareRanks(rank(r),rank(best))<0||(sameAssignments(r.assignments,best.assignments)&&compare(r,best)<=0)
+    :compare(r,best)<=0));
    if(improved)best=r;
+   if(r.status==='WORKER_ERROR'){error='計算を完了できませんでした。';break;}
    if(['OPTIMAL','INFEASIBLE','INVALID_INPUT','VALIDATION_FAILED'].includes(r.status)){done=r.status==='OPTIMAL';break;}
    if(r.search?.done===true){done=true;break;}
    if(!(r.search?.continueRecommended===true||r.status==='UNKNOWN'))break;

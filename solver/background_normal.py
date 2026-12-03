@@ -36,15 +36,19 @@ def rank(r):
             m.get('nightSpread') or 0, *allocation_rank(m)]
 
 def proof(r):
-    return [r.get('status') == 'OPTIMAL', bool(r.get('preferencePriorityProven')),
+    optimal = r.get('status') == 'OPTIMAL' or (r.get('status') == 'DRAFT' and r.get('solverStatus') == 'OPTIMAL')
+    return [optimal, bool(r.get('preferencePriorityProven')),
             bool((r.get('allocation') or {}).get('minimumOvertimeProven')),
             bool((r.get('overtimeFairness') or {}).get('minimumSpreadProven')),
             bool(r.get('shortfallProvenMinimum')),
             bool((r.get('nightFairness') or {}).get('minimumSpreadProven'))]
 
 def compare(a, b):
-    for x, y in zip(rank(a), rank(b)):
+    a_rank, b_rank = rank(a), rank(b)
+    for x, y in zip(a_rank, b_rank):
         if x != y: return x - y
+    if len(a_rank) != len(b_rank):
+        return len(a_rank) - len(b_rank)
     for x, y in zip(proof(a), proof(b)):
         if x != y: return int(y) - int(x)
     return 0
@@ -88,6 +92,9 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
         lower = r.get('shortfallLowerBound')
         if isinstance(lower, int) and not isinstance(lower, bool): bound = max(bound or 0, lower)
         improved = candidate(r) and (not best or compare(r, best) <= 0)
+        if improved and best and input_data.get('nightGapSpacing') and r['assignments'] != best['assignments']:
+            # 同点の別配置には切り替えず、同じ表の証明だけを引き継ぐ。
+            improved = rank(r) < rank(best)
         if improved: best = r
         status = r.get('status')
         if status == 'WORKER_ERROR': break
