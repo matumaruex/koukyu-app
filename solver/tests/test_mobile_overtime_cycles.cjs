@@ -22,7 +22,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'fu
 
  // 作成結果：2回目のサイクルと理由。
  const rows={s0:{'1':'overtime','2':'early','3':'overtime','4':'off'},s1:{'1':'night','2':'nightOff','3':'off'}};
- const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:rows,seconds:3,overtimeCycleExcess:1,overtimeCycles:{excess:1,items:[{staff:'s0',start:1,end:3,overtime:2,count:1}],minimumProven:true},allocation:{overtimeTotal:2,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-26'})});
+ const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:rows,seconds:3,overtimeCycleExcess:1,overtimeCycles:{excess:1,items:[{staff:'s0',start:1,end:3,overtime:2,count:1}],minimumProven:true},allocation:{overtimeTotal:2,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});
  await made.ctx.generate();
  assert.equal(made.calls[0].input.overtimeCycleLimit,true);
  assert(made.nodes.view.text.includes('残の1サイクル1回：2回目が1件（職員A 10/16〜10/18） ・ 人数不足を減らすため'));

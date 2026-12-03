@@ -27,7 +27,7 @@ def clustered_overtime_fixture():
 def placement_resume():
     return {'stage': 'placement', 'idle': 0, 'proven': {}, 'proofValues': {},
             'preservedCommonExtraDaysOff': 0,
-            'nightDistributionPolicy': 'rolling-night-distribution-1',
+            'nightDistributionPolicy': 'rolling-night-distribution-2',
             'overtimeDistributionPolicy': POLICY}
 
 

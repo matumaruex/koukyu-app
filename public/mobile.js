@@ -2,7 +2,7 @@
 // 旧版の保存キーは上書きせず、新しい保存領域へ引き継ぐ。
 const STORAGE='koukyu_v4_data', WORK_STORAGE='koukyu_v4_work', SHIFT={early:'A',late:'B',night:'S',nightOff:'ー',off:'公',overtime:'残',part:'P'};
 const LONG={early:'A（早出）',late:'B（遅出）',night:'S（夜勤）',nightOff:'ー（明け）',off:'公（公休）',overtime:'残（通し）',part:'パート'};
-const OPTIMIZATION_POLICY='quality-first-26';
+const OPTIMIZATION_POLICY='quality-first-27';
 const DAYTYPE={both:'A・B両方',early:'Aのみ（早出）',late:'Bのみ（遅出）'};
 const $=id=>document.getElementById(id), clone=x=>JSON.parse(JSON.stringify(x));
 function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}

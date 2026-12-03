@@ -154,7 +154,7 @@ class OvertimeSpacingTests(unittest.TestCase):
         raw.update(staffingTargetFirst=True, abDistribution=True, overtimeSpacing=True, overtimeDistribution=True)
         r = dispatch({'input': raw, 'seconds': 4, 'qualityFirst': True})
         self.assertEqual(r['status'], 'OPTIMAL')
-        self.assertEqual(r['optimizationPolicy'], 'quality-first-26')
+        self.assertEqual(r['optimizationPolicy'], 'quality-first-27')
         self.assertEqual(rank(r), initial_rank(raw, normalize(raw), r['assignments']))
         self.assertEqual(r['allocation']['overtimeSpacingProfile'], [0])
         self.assertEqual(dispatch({'input': dict(raw, overtimeSpacing=1)})['status'], 'INVALID_INPUT')

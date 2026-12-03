@@ -10,7 +10,7 @@ from ortools.sat.python import cp_model
 from .early_streak import EARLY_SHIFTS, three_day_limits
 from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
-from . import ab_distribution, overtime_spacing
+from . import ab_distribution, night_spacing, overtime_spacing
 from .background_normal import allocation_rank
 from .allocation import POLICY, AB_POLICY, STAFFING_POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
 from .night_preferences import report as preference_report
@@ -180,7 +180,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     requested_seconds = seconds
     ab_seconds = min(1.0, seconds * 0.02) if p['abDistribution'] and optimize and not relax_wishes else 0
     spacing_seconds = min(1.5, seconds * 0.04) if p['overtimeSpacing'] and optimize and not relax_wishes else 0
-    seconds -= ab_seconds + spacing_seconds
+    night_seconds = min(1.5, seconds * 0.04) if p['nightDistribution'] and optimize and not relax_wishes else 0
+    seconds -= ab_seconds + spacing_seconds + night_seconds
     model = cp_model.CpModel()
     # おまかせ経路だけで使う。通常の計算・署名・優先順位は従来どおり。
     holiday_plan = _holiday_plan.bind(model, p) if _holiday_plan is not None else None
@@ -1076,7 +1077,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         result['explanation'] = '時間内に成立する表を確認できませんでした。不可能と判定したわけではありません。'
         return result
     assignments = initial_assignments if keep_previous else phase_candidate if phase_candidate is not None else extract(solver)
-    for polish, limit in ((overtime_spacing.polish, spacing_seconds), (ab_distribution.polish, ab_seconds)):
+    for polish, limit in ((overtime_spacing.polish, spacing_seconds), (night_spacing.polish, night_seconds), (ab_distribution.polish, ab_seconds)):
         if not limit:
             continue
         started = time.monotonic()

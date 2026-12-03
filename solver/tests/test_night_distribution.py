@@ -7,7 +7,7 @@ from solver.engine import solve
 from solver.input_data import normalize
 from solver.validator import validate
 from solver.allocation import metrics, weights
-from solver.night_distribution import build, report, POLICY, WEIGHT
+from solver.night_distribution import build, report, POLICY, WEIGHT, GAP_WEIGHT, gap_stale
 from solver.quality_search import search
 from solver.service import check_resume
 from solver.tests.test_overtime_fairness import overtime_fixture
@@ -110,7 +110,9 @@ class NightDistributionTests(unittest.TestCase):
                 solver = cp_model.CpSolver()
                 self.assertEqual(solver.solve(model), cp_model.OPTIMAL)
                 rows = {'s0': {str(d): 'night' if d in days else 'off' for d in range(1, n + 1)}}
-                self.assertEqual(solver.value(expression), WEIGHT * report(p, rows)['penalty'])
+                expected = (WEIGHT * report(p, rows)['penalty']
+                            + GAP_WEIGHT * gap_stale(days, n))
+                self.assertEqual(solver.value(expression), expected)
 
     def test_old_resume_does_not_reuse_the_old_placement_proof(self):
         raw, before = clustered_fixture()

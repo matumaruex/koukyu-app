@@ -1,11 +1,11 @@
 """月全体の残業・配置を評価する。完成表の独立検査とは別の計算。"""
 from .input_data import overtime_profile
 from .overtime_preference import offsets, score_bounds, ideal_balance as ideal_balance_fn, active
-from .night_distribution import bound as distribution_bound, report as distribution_report, WEIGHT as DISTRIBUTION_WEIGHT
+from .night_distribution import bound as distribution_bound, report as distribution_report, WEIGHT as DISTRIBUTION_WEIGHT, GAP_WEIGHT as NIGHT_GAP_WEIGHT
 from .overtime_distribution import bound as overtime_distribution_bound, report as overtime_distribution_report, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 from .overtime_spacing import profile as spacing_profile, low_count_totals
 
-POLICY = 'quality-first-26'
+POLICY = 'quality-first-27'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'
@@ -150,7 +150,8 @@ def metrics(p, assignments):
     distribution = distribution_report(p, assignments)
     overtime_distribution = overtime_distribution_report(p, assignments)
     minor += (sum(v * v for v in ot.values()) + balance
-              + DISTRIBUTION_WEIGHT * distribution['penalty'])
+              + DISTRIBUTION_WEIGHT * distribution['penalty']
+              + NIGHT_GAP_WEIGHT * distribution['gapExcess'])
     if not p.get('overtimeSpacing'):
         minor += OVERTIME_DISTRIBUTION_WEIGHT * overtime_distribution['penalty']
     spacing = {}
@@ -164,6 +165,7 @@ def metrics(p, assignments):
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,
             **({'overtimePreferred': True} if preferred else {}),
             **({'nightDistributionPenalty': distribution['penalty']} if p.get('nightDistribution') else {}),
+            **({'nightGapExcess': distribution['gapExcess']} if p.get('nightDistribution') else {}),
             **({'overtimeDistributionPenalty': overtime_distribution['penalty']} if p.get('overtimeDistribution') else {}),
             **spacing,
             'surplusTotal': surplus,

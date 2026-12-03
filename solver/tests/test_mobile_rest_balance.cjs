@@ -38,7 +38,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'fu
 
  // 作成結果の例外：名前と回数、最少を確認済み。
  const err={code:'rest_balance',counts:{s0:3,s1:1},high:3,low:1,count:1};
- const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:{s0:{'8':'off','9':'off','14':'off','15':'off','20':'off','21':'off'},s1:{'3':'off','4':'off'},s2:{'1':'off'}},seconds:3,ruleExceptions:[err],exceptionCount:0,restBalanceExceptions:1,restBalance:{counts:{s0:3,s1:1},high:3,low:1,excess:1,proven:true},validationErrors:[err],allocation:{overtimeTotal:0,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-26'})});
+ const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:{s0:{'8':'off','9':'off','14':'off','15':'off','20':'off','21':'off'},s1:{'3':'off','4':'off'},s2:{'1':'off'}},seconds:3,ruleExceptions:[err],exceptionCount:0,restBalanceExceptions:1,restBalance:{counts:{s0:3,s1:1},high:3,low:1,excess:1,proven:true},validationErrors:[err],allocation:{overtimeTotal:0,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});
  await made.ctx.generate();
  assert.equal(made.calls[0].input.restCountBalance,true);
  const text=made.nodes.view.text;

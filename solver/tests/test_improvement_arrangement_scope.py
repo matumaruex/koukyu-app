@@ -42,7 +42,7 @@ def matching_resume(single=True):
             'restStreakPolicy': 'requested-off-max3-1',
             **({'isolatedWorkPolicy': 'off-work-off-1'} if single else {}),
             'historyPolicy': 'five-day-no-weekly-1', 'nightConsecutivePolicy': 'exclude-night-1',
-            'nightDistributionPolicy': 'rolling-night-distribution-1',
+            'nightDistributionPolicy': 'rolling-night-distribution-2',
             'overtimeDistributionPolicy': 'rolling-overtime-distribution-1'}
 
 

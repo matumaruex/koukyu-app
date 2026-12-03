@@ -10,7 +10,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  assert.equal(h.get('inputData().p.overtimeDistribution'),true);
  assert.equal(h.get('inputData().p.nightDistribution'),true);
  assert.equal(h.get('inputData().p.staff[0].overtimePreference'),1);
- assert.equal(h.get('OPTIMIZATION_POLICY'),'quality-first-26');
+ assert.equal(h.get('OPTIMIZATION_POLICY'),'quality-first-27');
  assert.equal(h.get('OvertimePreference.POLICY'),h.get('OPTIMIZATION_POLICY'));
  h.eval("schedule().assignments={a:{'1':'overtime','2':'off','7':'off'},b:{'1':'early'}};schedule().workSignature=inputData().signature;render()");
  const values=Object.fromEntries(h.values),work=JSON.parse(values.koukyu_v4_work),table=work.schedules['2026-10'];
