@@ -28,7 +28,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
  assert.equal(h.get('inputData().p.staffingTargetFirst'),true);
  const prior=JSON.parse(JSON.stringify(work)),old=prior.schedules['2026-10'];
  delete old.workSnapshot;
- old.workSignature=old.workSignature.replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace('rules-3.103:','rules-3.73:').replace(',"staffingTargetFirst":true','');
+ old.workSignature=old.workSignature.replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.73:').replace(',"staffingTargetFirst":true','');
  old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-19'};
  const migrated=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
  assert.deepEqual(migrated.get('schedule().assignments'),old.assignments);
@@ -37,7 +37,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
 
  // 3.94の作業表も保持し、当時の証明を新しい評価で使わない。
  assert.equal(h.get('inputData().p.abDistribution'),true);
- old.workSignature=work.schedules['2026-10'].workSignature.replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace('rules-3.103:','rules-3.94:');
+ old.workSignature=work.schedules['2026-10'].workSignature.replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.94:');
  old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-20'};
  const from394=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
  assert.deepEqual(from394.get('schedule().assignments'),old.assignments);
@@ -46,7 +46,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
 
  // 3.95の保存配置を保ち、残業の新しい基準で再計算する。
  assert.equal(h.get('inputData().p.overtimeSpacing'),true);
- old.workSignature=work.schedules['2026-10'].workSignature.replace(',"overtimeSpacing":true','').replace('rules-3.103:','rules-3.95:');
+ old.workSignature=work.schedules['2026-10'].workSignature.replace(',"overtimeSpacing":true','').replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.95:');
  old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-21'};
  const from395=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
  assert.deepEqual(from395.get('schedule().assignments'),old.assignments);
@@ -54,7 +54,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
  assert.equal(from395.get('metadata()'),null);
 
  // 3.98の作業表は表示でき、月3回の新しい配置の証明とは区別する。
- old.workSignature=work.schedules['2026-10'].workSignature.replace('rules-3.103:','rules-3.96:');
+ old.workSignature=work.schedules['2026-10'].workSignature.replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.96:');
  old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-22'};
  const from398=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
  assert.deepEqual(from398.get('schedule().assignments'),old.assignments);
@@ -62,7 +62,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
  assert.equal(from398.get('metadata()'),null);
 
  // 3.99の月3回用の証明は新しい入力に使わず、当時の勤務を復元する。
- old.workSignature=work.schedules['2026-10'].workSignature.replace('rules-3.103:','rules-3.99:');
+ old.workSignature=work.schedules['2026-10'].workSignature.replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.99:');
  old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:'quality-first-23'};
  const from399=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
  assert.deepEqual(from399.get('schedule().assignments'),old.assignments);
@@ -71,7 +71,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
 
  // 以前の勤務を復元し、新しい職員設定で作る表には当時の証明を使わない。
  for(const [version,policy] of [['3.100','quality-first-24'],['3.101','quality-first-25'],['3.102','quality-first-25']]){
-  old.workSignature=work.schedules['2026-10'].workSignature.replace('rules-3.103:',`rules-${version}:`);
+  old.workSignature=work.schedules['2026-10'].workSignature.replace(',"nightGapSpacing":true','').replace('rules-3.104:',`rules-${version}:`);
   old.meta={status:'OPTIMAL',signature:old.workSignature,optimizationPolicy:policy};
   const reopened=harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:JSON.stringify(prior)}});
   assert.deepEqual(reopened.get('schedule().assignments'),old.assignments);
@@ -81,7 +81,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
 
  // 希望休の達成基準が変わるため旧作業表を無効化。入力・固定・保存表は保持する。
  const legacy=JSON.parse(JSON.stringify(work));legacy.version=1;delete legacy.schedules['2026-10'].workSnapshot;
- legacy.schedules['2026-10'].workSignature=legacy.schedules['2026-10'].workSignature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace('rules-3.103:','rules-3.30:');
+ legacy.schedules['2026-10'].workSignature=legacy.schedules['2026-10'].workSignature.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}').replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}').replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}').replace(',"staffingTargetFirst":true','').replace(',"abDistribution":true','').replace(',"overtimeSpacing":true','').replace(',"nightGapSpacing":true','').replace('rules-3.104:','rules-3.30:');
  legacy.schedules['2026-10'].meta.signature=legacy.schedules['2026-10'].workSignature;
  legacy.schedules['2026-10'].meta.optimizationPolicy='quality-first-4';
  const current=JSON.parse(h.values.get('koukyu_v4_data'));

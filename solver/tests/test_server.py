@@ -1,30 +1,13 @@
 """画面からの入力が不正な場合にも表を返さないことを確認する。"""
 import json
 import unittest
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
-from threading import Thread
 from solver.server import Handler
+from solver.tests.http_fixtures import request
 
 
 class ServerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join()
-
     def request(self, path='/', body=None, headers=None):
-        c = HTTPConnection('127.0.0.1', self.server.server_port)
-        c.request('POST' if body is not None else 'GET', path, body, headers or {})
-        r = c.getresponse(); data = r.read(); status = r.status; c.close()
-        return status, data
+        return request(Handler, path, body, headers)
 
     def test_screen_and_cases(self):
         code, body = self.request()

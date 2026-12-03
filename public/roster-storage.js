@@ -12,12 +12,12 @@ const RosterStorage=(()=>{
   function snapshotStaff(staff,legacy=false){return copy(staff).map(st=>({...st,maxConsecutive:st.maxConsecutive||(legacy?(st.type!=='part'&&(st.nightShiftType||'none')!=='none'?2:5):3)}));}
   function capture(data,period,name,id,createdAt=new Date().toISOString(),legacy=false){
     const schedule=copy(data.schedules[period]);
-    for(const field of ['previous','workSignature','retryLong','workSnapshot'])delete schedule[field];
+    for(const field of ['previous','retryLong','workSnapshot'])delete schedule[field];
     return {id,name,period,createdAt,staff:snapshotStaff(data.staff,legacy),preferences:copy(data.preferences),schedule};
   }
   function clearResult(schedule){
     schedule.assignments={};
-    for(const field of ['workSnapshot','meta','previous','workSignature','retryLong','selectedQuota','autoDetails','autoReason','autoReferenceActualOff','creationMode'])delete schedule[field];
+    for(const field of ['workSnapshot','meta','previous','workSignature','nightGapSpacing','retryLong','selectedQuota','autoDetails','autoReason','autoReferenceActualOff','creationMode'])delete schedule[field];
   }
   function persisted(data){
     const out=copy(data);out.schemaVersion=4;out.savedTables??=[];

@@ -4,25 +4,27 @@ import json
 import math
 import threading
 import time
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 from ortools.sat.python import cp_model
 from .early_streak import EARLY_SHIFTS, three_day_limits
 from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
-from . import ab_distribution, overtime_spacing
+from . import ab_distribution, night_distribution, overtime_spacing
 from .background_normal import allocation_rank
-from .allocation import POLICY, AB_POLICY, STAFFING_POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
+from .allocation import covers, metrics, weights, quality_value, minor_unit, optimization_policy, overtime_scales
 from .night_preferences import report as preference_report
-from .night_distribution import build as distribution_build, report as distribution_report, POLICY as DISTRIBUTION_POLICY
+from .night_distribution import build as distribution_build, report as distribution_report
 from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
-from .quality_search import search as quality_search
+from .quality_search import search as quality_search, reconcile_proofs
 from .isolated_work import count as isolated_count, WORK_SHIFTS, POLICY as ISOLATED_POLICY
 from .rest_streak import candidate_ends as streak_ends, count as streak_count, POLICY as STREAK_POLICY
 from .rest_blocks import report as rest_report, user_fixed_off, balance_report as rest_balance_report
 from .overtime_cycles import eligible as cycle_eligible, carry_in, report as overtime_cycle_report
 from .night_remainder import plan as night_remainder_plan, report as night_remainder_report, max_nights
 from .overtime_preference import offsets, score_bounds, active as preference_active, arithmetic_proven
+from .table_rank import table_rank
 
 
 # 連休なしの最少回数を確かめる計算の上限（1回の通信ごと）。確かめられなければ例外のある表は出さない。
@@ -34,6 +36,79 @@ REMAINDER_STRICT_SECONDS = 5
 # 通常版の作成で並行して探す数（3.41）。2026年10月の測定で、4から8にすると残業の段階が最少に届く速さと確実さが上がった
 # （偽名データの3月・12月、CPU1つで最少28回に届いたのは 4：3回中1回 → 8：3回中3回、67〜81秒）。おまかせは従来の4のまま。
 SEARCH_WORKERS = 8
+
+
+def _polish_nights(raw, p, rows, deadline, allow_staffing_shortfall, permitted_shortfall):
+    def checked_errors(rows):
+        if time.monotonic() >= deadline:
+            return None
+        errors = validate(raw, rows)
+        if time.monotonic() >= deadline or (errors and (
+                not allow_staffing_shortfall or any(not permitted_shortfall(error) for error in errors))):
+            return None
+        return errors
+
+    def error_counts(errors):
+        return Counter(json.dumps(error, sort_keys=True) for error in errors)
+
+    def evaluate(rows):
+        preferences = preference_report(p, rows)
+        cycle_excess = (overtime_cycle_report(p, rows) or {}).get('excess', 0)
+        allocation = metrics(p, rows)
+        if p['abDistribution']:
+            allocation['abDistributionPenalty'] = ab_distribution.penalty(p, rows)
+        return preferences, cycle_excess, allocation
+
+    def preference_days(preferences):
+        return {(item['staff'], item['day']) for item in preferences['unmet']}
+
+    def protected_scores(allocation):
+        keys = ('abDistributionPenalty', 'overtimeDistributionPenalty', 'overtimeSpanDeficit',
+                'overtimeCrowding', 'overtimeEmptySections', 'overtimeOffsetExcess')
+        return (allocation['abRatioBalance']['deviationTotal'],
+                *(allocation.get(key, 0) for key in keys),
+                *allocation.get('overtimeSpacingProfile', ()))
+
+    def score(rows, errors, evaluated):
+        preferences, excess, allocation = evaluated
+        return table_rank(p, rows, errors, allocation=allocation, cycle_excess=excess,
+                          night_rest_preferences=preferences)
+
+    checked_rows, baseline = None, None
+
+    def accept(before, candidate):
+        nonlocal checked_rows, baseline
+        errors = checked_errors(candidate)
+        if errors is None:
+            return False
+        counts = error_counts(errors)
+        if before is not checked_rows:
+            old_errors = checked_errors(before)
+            if old_errors is None:
+                return False
+            old_scores = evaluate(before)
+            if time.monotonic() >= deadline:
+                return False
+            baseline = error_counts(old_errors), old_scores, score(before, old_errors, old_scores)
+            checked_rows = before
+        old_counts, old_scores, old_rank = baseline
+        if counts != old_counts or time.monotonic() >= deadline:
+            return False
+        old_preferences, old_excess, old_allocation = old_scores
+        scores = evaluate(candidate)
+        preferences, excess, allocation = scores
+        old_protected, new_protected = protected_scores(old_allocation), protected_scores(allocation)
+        if (time.monotonic() >= deadline or preference_days(preferences) != preference_days(old_preferences)
+                or excess != old_excess or len(new_protected) != len(old_protected)
+                or any(new > old for new, old in zip(new_protected, old_protected))):
+            return False
+        rank = score(candidate, errors, scores)
+        if rank < old_rank and time.monotonic() < deadline:
+            checked_rows, baseline = candidate, (counts, scores, rank)
+            return True
+        return False
+
+    return night_distribution.polish(p, rows, deadline, accept)
 
 
 class _FirstSolution(cp_model.CpSolverSolutionCallback):
@@ -126,13 +201,22 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     except (ValueError, TypeError) as exc:
         return {'status': 'INVALID_INPUT', 'errors': [str(exc)]}
 
+    night_policy = night_distribution.policy(p)
+    current_policy = optimization_policy(p)
+    if resume is not None and (resume.get('nightDistributionPolicy') != night_policy
+                               or resume.get('optimizationPolicy', None if p['nightGapSpacing'] else current_policy) != current_policy):
+        if p['nightGapSpacing']:
+            # 旧方式の新規作成はやり直し、手動改善の比較元は現在の条件で採点する。
+            resume = None
+            if not improvement_pass:
+                initial_assignments = None
+        else:
+            resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     # 公平性の数え方が異なる旧版の続きからは、段階と最少証明を引き継がない。
     early_streak_staff = sorted(st['id'] for st in p['staff'] if st['noThreeEarly'])
     if resume is not None and resume.get('noThreeEarlyStaff', []) != early_streak_staff:
         resume = None
     if p['restCountBalance'] and resume is not None and resume.get('restBalancePolicy') != 'actual-rest-1':
-        resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
-    if resume is not None and resume.get('nightDistributionPolicy') != (DISTRIBUTION_POLICY if p['nightDistribution'] else None):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     overtime_policy = OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None
     if p['overtimeSpacing']:
@@ -177,10 +261,24 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         if errors and (not allow_staffing_shortfall or any(not permitted_shortfall(e) for e in errors)):
             return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表が現在の条件に合いません。'], 'validationErrors': errors}
         initial_assignments = {sid: {str(d): k for d, k in row.items()} for sid, row in initial_assignments.items()}
+    comparison_assignments = initial_assignments
     requested_seconds = seconds
     ab_seconds = min(1.0, seconds * 0.02) if p['abDistribution'] and optimize and not relax_wishes else 0
     spacing_seconds = min(1.5, seconds * 0.04) if p['overtimeSpacing'] and optimize and not relax_wishes else 0
-    seconds -= ab_seconds + spacing_seconds
+    night_seconds = 0
+    if p['nightGapSpacing'] and optimize and not relax_wishes and len(night_distribution.eligible(p)) >= 2:
+        night_seconds = min(1.0, seconds * 0.02)
+        if _deadline is not None:
+            night_seconds = min(night_seconds, max(0, _deadline - time.monotonic()))
+    finishing_seconds = ab_seconds + spacing_seconds + night_seconds
+    seconds -= finishing_seconds
+
+    def search_budget(limit):
+        if _deadline is not None and p['nightGapSpacing']:
+            # 外部期限が短い場合も、予備証明と主探索は仕上げの予約分を使わない。
+            return max(.000001, min(limit, _deadline - time.monotonic() - .15 - finishing_seconds))
+        return limit
+
     model = cp_model.CpModel()
     # おまかせ経路だけで使う。通常の計算・署名・優先順位は従来どおり。
     holiday_plan = _holiday_plan.bind(model, p) if _holiday_plan is not None else None
@@ -490,20 +588,29 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 night_totals.append(total)
                 night_total_by_sid[sid] = total
 
-    placement_addend = None
+    placement_costs = []
     # 配置の仕上げだけで評価する。集中が残っても必須違反にはしない。
     if not relax_wishes and (optimize or allow_staffing_shortfall):
-        quality.append(distribution_build(model, p, x, night_total_by_sid))
+        def night_cost():
+            return distribution_build(model, p, x, night_total_by_sid)
+
+        if quality_first and p['nightGapSpacing']:
+            placement_costs.append(night_cost)
+        else:
+            quality.append(night_cost())
         if p['overtimeSpacing']:
             def spacing_cost():
                 return OVERTIME_DISTRIBUTION_WEIGHT * overtime_spacing.placement_cost(model, n, x, overtime_total_by_sid)
             if quality_first:
                 # 必要人数・残業回数を計算中は、まだ使わない配置用の変数を作らない。
-                placement_addend = spacing_cost
+                placement_costs.append(spacing_cost)
             else:
                 quality.append(spacing_cost())
         else:
             quality.append(overtime_distribution_build(model, p, x, overtime_total_by_sid))
+
+    def placement_addend():
+        return sum(cost() for cost in placement_costs)
     night_spread = 0
     if night_totals:
         high, low = model.new_int_var(0, n, 'night_high'), model.new_int_var(0, n, 'night_low')
@@ -744,7 +851,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             for (sid, d, shift), variable in x.items():
                 model.add_hint(variable, int(initial_assignments[sid][str(d + 1)] == shift))
         proof = cp_model.CpSolver()
-        proof.parameters.max_time_in_seconds = min(REST_PROOF_SECONDS, seconds)
+        proof.parameters.max_time_in_seconds = search_budget(min(REST_PROOF_SECONDS, seconds))
         proof.parameters.random_seed = seed
         proof.parameters.num_search_workers = SEARCH_WORKERS
         proof_status = proof.solve(model)
@@ -773,8 +880,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         night_proof_seconds, proof_status = 0, cp_model.UNKNOWN
         attempts = ([True] if rule_violations else []) + [False]
         for index, without_exceptions in enumerate(attempts):
-            budget = min(REMAINDER_STRICT_SECONDS if without_exceptions and len(attempts) > 1 else REST_PROOF_SECONDS,
-                         REST_PROOF_SECONDS - night_proof_seconds, seconds - night_proof_seconds)
+            budget = search_budget(min(REMAINDER_STRICT_SECONDS if without_exceptions and len(attempts) > 1 else REST_PROOF_SECONDS,
+                                       REST_PROOF_SECONDS - night_proof_seconds, seconds - night_proof_seconds))
             if budget <= 0.01:
                 break
             model.minimize(total_over)
@@ -813,8 +920,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         balance_proof_seconds, proof_status = 0, cp_model.UNKNOWN
         attempts = ([True] if rule_violations else []) + [False]
         for without_exceptions in attempts:
-            budget = min(REMAINDER_STRICT_SECONDS if without_exceptions and len(attempts) > 1 else REST_PROOF_SECONDS,
-                         REST_PROOF_SECONDS - balance_proof_seconds, seconds - balance_proof_seconds)
+            budget = search_budget(min(REMAINDER_STRICT_SECONDS if without_exceptions and len(attempts) > 1 else REST_PROOF_SECONDS,
+                                       REST_PROOF_SECONDS - balance_proof_seconds, seconds - balance_proof_seconds))
             if budget <= 0.01:
                 break
             model.minimize(rest_spread_excess)
@@ -864,7 +971,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             for (sid, d, shift), variable in x.items():
                 model.add_hint(variable, int(initial_assignments[sid][str(d + 1)] == shift))
         proof = cp_model.CpSolver()
-        proof.parameters.max_time_in_seconds = max(.000001, min(seconds, ISOLATED_PROOF_SECONDS if isolated else REST_STREAK_PROOF_SECONDS, REST_STREAK_PROOF_SECONDS if rest_streaks else ISOLATED_PROOF_SECONDS))
+        proof.parameters.max_time_in_seconds = search_budget(max(.000001, min(seconds, ISOLATED_PROOF_SECONDS if isolated else REST_STREAK_PROOF_SECONDS, REST_STREAK_PROOF_SECONDS if rest_streaks else ISOLATED_PROOF_SECONDS)))
         proof.parameters.random_seed = seed
         proof.parameters.num_search_workers = SEARCH_WORKERS
         proof_status = proof.solve(model)
@@ -904,6 +1011,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             model.add_hint(variable, int(initial_assignments[sid][str(d + 1)] == shift))
     def new_solver(limit):
         solver = cp_model.CpSolver()
+        limit = search_budget(limit)
         solver.parameters.max_time_in_seconds = max(.000001, min(limit, _deadline - time.monotonic() - .1)) if _deadline is not None else limit
         solver.parameters.random_seed = seed
         solver.parameters.num_search_workers = ((SEARCH_WORKERS if holiday_plan is None and _deadline is None else 4)
@@ -917,8 +1025,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                                 extra_spread=max_extra - min_extra, common_extra=min_extra,
                                 preference=sum(preference_misses), night_spread=night_spread if balance_nights else 0)
     if _deadline is not None:
-        # おまかせだけはモデル準備を含む通信の累計予算から、探索時間を決める。
-        seconds = max(.000001, min(seconds, _deadline - time.monotonic() - .15))
+        seconds = search_budget(seconds) if p['nightGapSpacing'] else max(.000001, min(seconds, _deadline - time.monotonic() - .15))
     stop_rule = min_seconds is not None
     search_start, tracker = time.monotonic(), _FirstSolution()
     if stop_rule and initial_assignments is not None:
@@ -935,38 +1042,35 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         def refine(rows, budget):
             return overtime_spacing.refine_placement(model, p, x, rows, new_solver, extract, budget)
 
+        def rank_of(rows):
+            return table_rank(p, rows, validate(raw, rows))
+
+        resume_fields = {
+            'preservedCommonExtraDaysOff': preserved_extra,
+            **({'overtimeSpacing': True} if p['overtimeSpacing'] else {}),
+            **({'abDistribution': True} if p['abDistribution'] else {}),
+            **({'staffingTargetFirst': True} if p['staffingTargetFirst'] else {}),
+            **({'restBalancePolicy': 'actual-rest-1'} if p['restCountBalance'] else {}),
+            **({'nightDistributionPolicy': night_policy} if night_policy else {}),
+            **({'optimizationPolicy': current_policy} if p['nightGapSpacing'] else {}),
+            **({'overtimeDistributionPolicy': overtime_policy} if overtime_policy else {}),
+            **({'nightConsecutivePolicy': 'exclude-night-1'} if p['excludeNightFromConsecutive'] else {}),
+            **({'restStreakPolicy': streak_policy} if streak_policy else {}),
+            **({'noThreeEarlyStaff': early_streak_staff} if early_streak_staff else {}),
+            **({'isolatedWorkPolicy': isolated_policy} if isolated_policy else {}),
+            **({'historyPolicy': history_policy} if history_policy else {}),
+        }
         quality_result = quality_search(model, p, seconds=seconds, priority=priority if has_priority else None,
-                                        objective=objective, placement_addend=placement_addend,
-                                        refine_placement=refine if placement_addend else None, overtime=sum(overtime_totals),
+                                        objective=objective, placement_addend=placement_addend if placement_costs else None,
+                                        refine_placement=refine if p['overtimeSpacing'] else None, overtime=sum(overtime_totals),
                                         surplus=sum(surpluses) if p['staffingTargetFirst'] else None,
                                         overtime_spread=overtime_range if overtime_scaled else None,
                                         new_solver=new_solver, extract=extract, priority_of=priority_of,
                                         initial_assignments=initial_assignments, resume=resume,
-                                        idle_seconds={'placement': 120} if improvement_pass else None)
+                                        idle_seconds={'placement': 120} if improvement_pass else None,
+                                        **({'rank_of': rank_of} if p['nightGapSpacing'] else {}))
         if quality_result['info'].get('resume') is not None:
-            quality_result['info']['resume']['preservedCommonExtraDaysOff'] = preserved_extra
-            if p['overtimeSpacing']:
-                quality_result['info']['resume']['overtimeSpacing'] = True
-            if p['abDistribution']:
-                quality_result['info']['resume']['abDistribution'] = True
-            if p['staffingTargetFirst']:
-                quality_result['info']['resume']['staffingTargetFirst'] = True
-            if p['restCountBalance']:
-                quality_result['info']['resume']['restBalancePolicy'] = 'actual-rest-1'
-            if p['nightDistribution']:
-                quality_result['info']['resume']['nightDistributionPolicy'] = DISTRIBUTION_POLICY
-            if overtime_policy:
-                quality_result['info']['resume']['overtimeDistributionPolicy'] = overtime_policy
-            if p['excludeNightFromConsecutive']:
-                quality_result['info']['resume']['nightConsecutivePolicy'] = 'exclude-night-1'
-            if streak_policy:
-                quality_result['info']['resume']['restStreakPolicy'] = streak_policy
-            if early_streak_staff:
-                quality_result['info']['resume']['noThreeEarlyStaff'] = early_streak_staff
-            if isolated_policy:
-                quality_result['info']['resume']['isolatedWorkPolicy'] = isolated_policy
-            if history_policy:
-                quality_result['info']['resume']['historyPolicy'] = history_policy
+            quality_result['info']['resume'].update(resume_fields)
         solver, status = quality_result['solver'], quality_result['status']
         phase_candidate = quality_result['candidate']
         if status == cp_model.INFEASIBLE and phase_candidate is not None:
@@ -1076,16 +1180,46 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         result['explanation'] = '時間内に成立する表を確認できませんでした。不可能と判定したわけではありません。'
         return result
     assignments = initial_assignments if keep_previous else phase_candidate if phase_candidate is not None else extract(solver)
+    before_polish = assignments
     for polish, limit in ((overtime_spacing.polish, spacing_seconds), (ab_distribution.polish, ab_seconds)):
         if not limit:
             continue
         started = time.monotonic()
         budget = limit if _deadline is None else min(limit, _deadline - started)
+        if budget <= 0:
+            break
         refined = polish(p, assignments, budget)
-        result['seconds'] = round(result['seconds'] + time.monotonic() - started, 3)
+        elapsed += time.monotonic() - started
         if refined is not assignments and result.pop('previousKept', False):
             result.pop('explanation', None)
         assignments = refined
+    if night_seconds:
+        started = time.monotonic()
+        deadline = started + night_seconds if _deadline is None else min(started + night_seconds, _deadline)
+        if started < deadline:
+            assignments = _polish_nights(raw, p, assignments, deadline, allow_staffing_shortfall, permitted_shortfall)
+            elapsed += time.monotonic() - started
+    result['seconds'] = round(elapsed, 3)
+    if p['nightGapSpacing'] and assignments != before_polish:
+        if keep_previous:
+            result.pop('previousKept', None)
+            result.pop('explanation', None)
+        if quality_result is not None:
+            reconcile_proofs(quality_result, p, before_polish, assignments)
+            if quality_result['info'].get('resume') is not None:
+                quality_result['info']['resume'].update(resume_fields)
+            priority_proven, priority_value = quality_result['priorityProven'], quality_result['priorityValue']
+            lower_bound, status = quality_result['lowerBound'], quality_result['status']
+        elif quality_value(p, before_polish) != quality_value(p, assignments):
+            lower_bound = None
+            if status == cp_model.OPTIMAL:
+                status = cp_model.FEASIBLE
+        if not keep_previous:
+            result['status'] = solver.status_name(status)
+        if status != cp_model.OPTIMAL and result['timing']['reason'] == 'optimal':
+            result['timing']['reason'] = 'completed'
+    if result['timing']['reason'] == 'completed' and elapsed >= requested_seconds - 0.1:
+        result['timing']['reason'] = 'time_limit'
     preferences = preference_report(p, assignments)
     if has_priority and not keep_previous and len(preferences['unmet']) != (priority_value // preference_weight) % (len(preference_misses) + 1):
         return {'status': 'VALIDATION_FAILED', 'errors': ['希望休の確認結果が計算と一致しません。']}
@@ -1192,8 +1326,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     compared_values = [extras[sid] for sid in compared]
     spread = max(compared_values) - min(compared_values) if compared_values else 0
     result['fairness'] = {'extraDaysOff': extras, 'comparedStaff': compared, 'excludedStaff': excluded_off_staff, 'spread': spread, 'limit': p['maxExtraOffSpread'], 'spreadProvenOptimal': spread == 0, 'provenOptimal': optimize and status == cp_model.OPTIMAL}
-    result['optimizationPolicy'] = (POLICY if p['overtimeSpacing'] else AB_POLICY if p['abDistribution']
-                                    else STAFFING_POLICY if p['staffingTargetFirst'] else LEGACY_POLICY)
+    result['optimizationPolicy'] = current_policy
     result['allocation'] = metrics(p, assignments)
     if p['abDistribution']:
         result['allocation']['abDistributionPenalty'] = ab_distribution.penalty(p, assignments)
@@ -1269,7 +1402,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             result['bestBound'] = lower_bound
             if has_priority:
                 result['bestBoundScope'] = 'FIXED_STAFFING_AND_NIGHT_BALANCE_PRIORITY'
-        if initial_assignments is not None:
+        if comparison_assignments is not None and p['nightGapSpacing']:
+            result['improved'] = table_rank(p, assignments, errors, allocation=allocation,
+                                            cycle_excess=result.get('overtimeCycleExcess', 0),
+                                            night_rest_preferences=preferences) < table_rank(
+                                                p, comparison_assignments, validate(raw, comparison_assignments))
+        elif initial_assignments is not None:
             old_quality = quality_value(p, initial_assignments) + initial_shortage * shortage_weight
             new_priority = (result.get('exceptionCount', 0) * violation_weight
                             + result.get('restBalanceExceptions', 0) * balance_weight

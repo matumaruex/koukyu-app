@@ -37,16 +37,12 @@ function cancel(h){const b=h.nodes.view.all('button').find(e=>e.text==='作成�
  const h=harness(null,{current:raw,response:async(body,opts)=>new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>{const e=Error('aborted');e.name='AbortError';reject(e);} ))});
  const task=h.ctx.generate();await findRequests(h,1);cancel(h);await task;
  assert(h.nodes.notice.textContent.includes('中止'));assert(!h.nodes.notice.textContent.includes('時間切れ'));
- // 実際の HTTP 通信でも中断されることを、応答を待たせたローカルサーバーで確認する。
- const http=require('node:http');let arrived,closed;
- const incoming=new Promise(resolve=>arrived=resolve),connectionClosed=new Promise(resolve=>closed=resolve);
- const server=http.createServer((req,res)=>{req.on('close',closed);arrived();});
- await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
- try{
-  const real=harness(null,{current:raw});real.ctx.fetch=(url,opts)=>fetch(`http://127.0.0.1:${server.address().port}${url}`,opts);
-  const realTask=real.ctx.generate();await incoming;cancel(real);await realTask;
-  let watchdog;try{await Promise.race([connectionClosed,new Promise((_,reject)=>watchdog=setTimeout(()=>reject(Error('HTTP connection was not closed')),5000))]);}finally{clearTimeout(watchdog);}
-  assert(real.nodes.notice.textContent.includes('中止'));assert.equal(real.get('state.busy'),false);
- }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+ // 実際の fetch が中断を下位の通信処理へ伝えることを、応答を保留するテスト用の dispatcher で確認する。
+ let request,abortError;
+ const dispatcher={dispatch(options,handler){request=options;handler.onConnect(error=>{abortError=error;});return true;}};
+ const real=harness(null,{current:raw});real.ctx.fetch=(url,opts)=>fetch(`http://localhost${url}`,{...opts,dispatcher});
+ const realTask=real.ctx.generate();await tick();assert.equal(request?.method,'POST');assert.equal(request.path,'/api/schedule');
+ cancel(real);await realTask;
+ assert.equal(abortError?.name,'AbortError');assert(real.nodes.notice.textContent.includes('中止'));assert.equal(real.get('state.busy'),false);
  console.log('PASS: 通常・おまかせの中止、通信、続き停止、元表・保存・前期、遅延応答と再作成の保護');
 })().catch(e=>{console.error(e);process.exitCode=1;});

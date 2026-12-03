@@ -3,11 +3,15 @@ import unittest
 from contextlib import nullcontext
 from unittest.mock import patch
 from ortools.sat.python import cp_model
+from solver.allocation import metrics, quality_value
 from solver.engine import solve
+from solver.input_data import normalize
+from solver.night_distribution import POLICY as WINDOW_NIGHT_POLICY
 from solver.service import dispatch
 from solver.validator import validate
-from solver.quality_search import search
+from solver.quality_search import STAGES, search
 from solver.service import check_resume
+from solver.tests.test_night_distribution import gap_swap_fixture
 from solver.tests.test_night_fairness import six_staff, equal_shortfall_fixture
 
 
@@ -185,6 +189,79 @@ class CandidateProofTests(unittest.TestCase):
                     {'overtime': [0, -1]}, {'overtime': [0, 1.5]}, []):
             with self.assertRaises(ValueError):
                 check_resume(dict(value, proofValues=bad), True)
+
+
+class NightGapProofTests(unittest.TestCase):
+    def test_new_creation_restarts_stale_resume_and_manual_improvement_rescores_baseline(self):
+        raw, before, _ = gap_swap_fixture()
+        old = {'stage': 'placement', 'idle': 600, 'proven': {'placement': True},
+               'proofValues': {'placement': [1, 0, None, 0]}, 'preservedCommonExtraDaysOff': 1}
+        new_policies = {'optimizationPolicy': 'quality-first-27', 'nightDistributionPolicy': 'rolling-night-gap-2'}
+        for policies in ({'optimizationPolicy': 'quality-first-26', 'nightDistributionPolicy': WINDOW_NIGHT_POLICY},
+                         dict(new_policies, optimizationPolicy='quality-first-26'),
+                         dict(new_policies, nightDistributionPolicy=WINDOW_NIGHT_POLICY), {}):
+            for manual in (False, True):
+                with self.subTest(policies=policies, manual=manual), \
+                        patch('solver.engine.time.monotonic', return_value=100.0), \
+                        patch('solver.engine.quality_search', wraps=search) as calculation:
+                    result = dispatch({'input': raw, 'seconds': .001, 'qualityFirst': True,
+                                       'initialAssignments': before, 'resume': dict(old, **policies),
+                                       'improvementPass': manual, 'compareInitial': manual}, _deadline=99.99)
+                self.assertIsNone(calculation.call_args.kwargs['resume'])
+                self.assertEqual(result.get('assignments'), before if manual else None)
+                self.assertEqual('initialRank' in result, manual)
+                resume = result['search']['resume']
+                self.assertEqual(resume['stage'], 'conditions')
+                self.assertEqual(resume['idle'], 0)
+                self.assertEqual(resume['proven'], {})
+                self.assertEqual(resume['proofValues'], {})
+                self.assertEqual({key: resume[key] for key in new_policies}, new_policies)
+
+    def test_final_table_keeps_upper_proofs_and_reopens_changed_placement(self):
+        raw, before, expected = gap_swap_fixture()
+        p = normalize(raw)
+
+        def completed_search(model, _p, **options):
+            def scope(stage, rows):
+                m = metrics(p, rows)
+                values = [options['priority_of'](rows), m['overtimeTotal'], None, quality_value(p, rows)]
+                return values[:STAGES.index(stage) + 1]
+
+            active = ('conditions', 'overtime', 'placement')
+            return {'solver': cp_model.CpSolver(), 'status': cp_model.OPTIMAL, 'candidate': before,
+                    'priorityProven': True, 'priorityValue': scope('conditions', before)[0],
+                    'overtimeProven': True, 'overtimeSpreadProven': False,
+                    'lowerBound': quality_value(p, before), 'priorityBound': 0,
+                    'activeStages': active, 'proofScope': scope,
+                    'proofValues': {stage: scope(stage, before) for stage in active}, 'seconds': 0,
+                    'info': {'done': True, 'continueRecommended': False, 'resume': None,
+                             'unconfirmedStages': [], 'reason': 'confirmed', 'stages': []}}
+
+        with patch('solver.engine.quality_search', side_effect=completed_search):
+            result = solve(raw, seconds=60, quality_first=True, initial_assignments=before)
+        self.assertEqual(result['assignments'], expected)
+        self.assertEqual(result['status'], 'FEASIBLE')
+        self.assertEqual(result['validationErrors'], [])
+        self.assertTrue(result['improved'])
+        self.assertNotIn('previousKept', result)
+        self.assertEqual(result['objective'], quality_value(p, expected))
+        self.assertNotIn('bestBound', result)
+        self.assertTrue(result['preferencePriorityProven'])
+        self.assertTrue(result['allocation']['minimumOvertimeProven'])
+        self.assertEqual(result['nightDistribution']['combinedPenalty'], 0)
+        self.assertEqual(result['carryForward']['A']['nextDays'], ['nightOff', 'off'])
+        self.assertEqual(result['carryForward']['F']['nextDays'], ['off'])
+        info = result['search']
+        self.assertFalse(info['done'])
+        self.assertTrue(info['continueRecommended'])
+        self.assertEqual(info['reason'], 'placement_unconfirmed')
+        self.assertEqual(info['unconfirmedStages'], ['placement'])
+        self.assertEqual(info['resume']['idle'], 0)
+        self.assertEqual(info['resume']['stage'], 'placement')
+        self.assertEqual(info['resume']['proven'], {'conditions': True, 'overtime': True})
+        self.assertEqual(info['resume']['proofValues'], {'conditions': [1], 'overtime': [1, 0]})
+        self.assertEqual(info['resume']['optimizationPolicy'], 'quality-first-27')
+        self.assertEqual(info['resume']['nightDistributionPolicy'], 'rolling-night-gap-2')
 
 
 if __name__ == '__main__': unittest.main()

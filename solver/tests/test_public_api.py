@@ -1,34 +1,15 @@
 """公開する窓口が不正入力や未検査の表を通さないことを確認する。"""
 import json
 import unittest
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
-from threading import Thread
 from solver.app_server import AppHandler
 from solver.benchmark import cases
 from solver.service import dispatch
+from solver.tests.http_fixtures import request
 
 
 class PublicApiTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(('127.0.0.1', 0), AppHandler)
-        cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join()
-
     def request(self, path, body=None, headers=None):
-        c = HTTPConnection('127.0.0.1', self.server.server_port)
-        c.request('GET' if body is None else 'POST', path, body, headers or {})
-        r = c.getresponse()
-        status, content = r.status, r.read()
-        c.close()
-        return status, content
+        return request(AppHandler, path, body, headers)
 
     def test_health_and_no_private_data(self):
         status, body = self.request('/api/schedule')
