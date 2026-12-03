@@ -11,18 +11,34 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[0,0,0],maxReducedSundays:0}}};
 const row=n=>Object.fromEntries(Array.from({length:31},(_,i)=>[String(i+1),i<n*2&&i%2===0?'overtime':'off']));
 (async()=>{
- for(const v of [null,true,'2',-1,3,1.5])assert.throws(()=>preference.check(v));
+ for(const v of [null,true,'2',-1,5,1.5])assert.throws(()=>preference.check(v));
  assert.equal(preference.check(undefined),0);
+ for(const level of [3,4]){
+  const app=harness(null,{current:raw});
+  app.eval("editStaff(data.staff[0])");
+  const select=app.nodes['dialog-body'].all('select').find(s=>s.children.some(o=>o.text==='多め（＋2回目安）'));
+  assert.deepEqual(select.children.map(o=>o.value),['0','1','2','3','4']);
+  select.value=String(level);
+  app.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});
+  assert.equal(app.get('inputData().p.staff[0].overtimePreference'),level);
+  app.ctx.testRows={a:row(6),b:row(3),c:row(3),p:row(0)};
+  app.eval("schedule().assignments=clone(testRows);schedule().workSignature=inputData().signature;render()");
+  assert(app.eval('allocationSummary()').text.includes('職員A：6回 ／ 多め（＋'+level+'回目安）'));
+  app.eval('saveTableDialog()');await app.click('保存する');
+  const restored=harness(null,{current:app.get('RosterStorage.persisted(data)')});
+  assert.equal(restored.get('data.savedTables[0].staff[0].overtimePreference'),level);
+  assert.equal(restored.get('inputData().p.staff[0].overtimePreference'),level);
+ }
  const h=harness(null,{current:raw,response:async()=>({status:'VALID',boundaryComplete:true})});
  const originalSignature=h.get('inputData().signature'),history=h.get('history()');
- assert(originalSignature.startsWith('rules-3.101:'));
+ assert(originalSignature.startsWith('rules-3.102:'));
  assert(!Object.hasOwn(h.get('inputData().p.staff[0]'),'overtimePreference'));
  h.eval("setTab('staff');editStaff(data.staff[0])");
  const selector=h.nodes['dialog-body'].all('select').find(s=>s.children.some(o=>o.text==='多め（＋2回目安）'));
  assert(selector);assert.equal(selector.value,'0');assert(!selector.disabled);selector.value='2';
  h.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});
  assert.equal(h.get('data.staff[0].overtimePreference'),2);
- h.eval("setTab('schedule')");assert(h.get('inputData().signature').startsWith('rules-3.101:'));
+ h.eval("setTab('schedule')");assert(h.get('inputData().signature').startsWith('rules-3.102:'));
  assert.equal(h.get('inputData().p.staff[0].overtimePreference'),2);
  h.ctx.testRows={a:row(5),b:row(3),c:row(3),p:row(0)};
  h.eval("data.staff[0].overtimePreference=2;setTab('schedule');schedule().assignments=clone(testRows);schedule().workSignature=inputData().signature;render()");

@@ -15,7 +15,7 @@ const box=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.includes(
  assert.equal(h.get('data.staff[0].nightRemainderPriority'),true);
  h.eval("setTab('schedule')");
  assert.equal(h.get('inputData().p.staff[0].nightRemainderPriority'),true);assert.notEqual(h.get('inputData().signature'),before);
- assert(h.get('inputData().signature').startsWith('rules-3.101:'));
+ assert(h.get('inputData().signature').startsWith('rules-3.102:'));
  h.eval("editStaff(data.staff[2])");assert.equal(box(h,'多いほうの回数を優先').hidden,true);
  h.eval("editStaff(data.staff[0])");const night=h.nodes['dialog-body'].all('select').find(s=>s.children.some(o=>o.text==='いつでも可'));
  night.value='none';night.onchange();assert.equal(box(h,'多いほうの回数を優先').hidden,true);

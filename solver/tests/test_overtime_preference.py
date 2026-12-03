@@ -81,6 +81,18 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(result['allocation']['overtimeTotal'], 12)
         self.assertTrue(result['allocation']['minimumOvertimeProven'])
 
+    def test_four_and_three_extra_with_the_same_total(self):
+        raw, before = overtime_fixture()
+        raw['staff'][0]['overtimePreference'] = 4
+        raw['staff'][1]['overtimePreference'] = 3
+        result = run(raw, initial_assignments=before)
+        fairness = result['overtimeFairness']
+        self.assertEqual(fairness['total'], 13)
+        self.assertEqual(fairness['byStaff'], {'s0': 6, 's1': 5, 's2': 2})
+        self.assertEqual(fairness['balance'], 0)
+        self.assertTrue(fairness['minimumSpreadProven'])
+        self.assertEqual(validate(raw, result['assignments']), [])
+
     def test_no_overtime_is_added_only_for_preference(self):
         raw, _ = overtime_fixture()
         raw['dailyRequiredStaff'] = {}
@@ -137,7 +149,7 @@ class PreferenceTests(unittest.TestCase):
 
     def test_bad_values_are_rejected(self):
         raw, _ = overtime_fixture()
-        for value in (None, True, '2', -1, 3, 1.5):
+        for value in (None, True, '2', -1, 5, 1.5):
             raw['staff'][0]['overtimePreference'] = value
             with self.assertRaises(ValueError):
                 normalize(raw)
@@ -152,7 +164,7 @@ class PreferenceTests(unittest.TestCase):
         for leave in (0, 12, 18, 22, 30):
             raw = {'year': 2026, 'month': 10, 'staff': [
                 {'id': f's{i}', 'type': 'full', 'canOvertime': True, 'monthlyDaysOff': 9,
-                 'overtimePreference': i % 3} for i in range(40)],
+                 'overtimePreference': i % 5} for i in range(40)],
                 'requests': {f's{i}': list(range(1, leave + 1)) for i in range(0, 40, 2)}}
             self.assertLess(weights(normalize(raw))[1] * 16, 2 ** 63 - 1)
 
@@ -164,7 +176,7 @@ class ArithmeticTests(unittest.TestCase):
                 ((1, 2, 6), (1, 0, 6), (1, 0, 6)),
                 ((1, 2, 6), (1, 2, 6), (1, 0, 6)),
                 ((100, 0, 6), (100, 0, 6), (238, 200, 3)),
-                ((600, 200, 1), (100, 100, 6), (100, 0, 6)),
+                ((600, 400, 1), (100, 300, 6), (100, 0, 6)),
                 ((1, 2, 0), (1, 1, 3)), ((1, 2, 6),),
                 ((1, 2, 6), (1, 2, 6), (1, 2, 6))):
             expected = {}
