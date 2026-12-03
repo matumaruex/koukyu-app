@@ -40,6 +40,40 @@ class Progress(cp_model.CpSolverSolutionCallback):
             self.improvements += 1
 
 
+def reconcile_resume(p, resume, rows, *, priority_of, has_priority, overtime_scaled):
+    """仕上げで表が変わった後、最終表のスコープと一致する段階の証明だけを残す。
+
+    一致しない段階があれば、その段階と以降の証明を失効させ、その段階から
+    idle=0 で再開できる形にする。
+    """
+    if not resume:
+        return resume
+    proven = dict(resume.get('proven') or {})
+    values = dict(resume.get('proofValues') or {})
+
+    def value_of(name, a):
+        if name == 'conditions':
+            return priority_of(a) if has_priority else None
+        if name == 'overtime':
+            m = metrics(p, a)
+            unit = OVERTIME_MONTHLY_LIMIT * len(p['staff']) + 1 if p['staffingTargetFirst'] else 0
+            return m.get('surplusTotal', 0) * unit + m['overtimeTotal']
+        if name == 'overtime_fairness':
+            return metrics(p, a)['overtimeBalance'] if overtime_scaled else None
+        return quality_value(p, a)
+
+    def scope(name, a):
+        return [value_of(k, a) for k in STAGES[:STAGES.index(name) + 1]]
+
+    for name in STAGES:
+        if proven.get(name) and values.get(name) != scope(name, rows):
+            for later in STAGES[STAGES.index(name):]:
+                proven.pop(later, None)
+                values.pop(later, None)
+            return dict(resume, stage=name, idle=0, proven=proven, proofValues=values)
+    return resume
+
+
 def search(model, p, *, seconds, priority, objective, overtime, new_solver,
            extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None, surplus=None, placement_addend=None, refine_placement=None):
     limits = dict(IDLE_SECONDS, **(idle_seconds or {}))

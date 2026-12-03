@@ -5,7 +5,7 @@ from .night_distribution import bound as distribution_bound, report as distribut
 from .overtime_distribution import bound as overtime_distribution_bound, report as overtime_distribution_report, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 from .overtime_spacing import profile as spacing_profile, low_count_totals
 
-POLICY = 'quality-first-26'
+POLICY = 'quality-first-27'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'
@@ -149,8 +149,10 @@ def metrics(p, assignments):
     minor = spread * minor_unit(p)
     distribution = distribution_report(p, assignments)
     overtime_distribution = overtime_distribution_report(p, assignments)
+    night_penalty = (distribution['combinedPenalty'] if p.get('nightGapSpacing')
+                     else distribution['penalty'])
     minor += (sum(v * v for v in ot.values()) + balance
-              + DISTRIBUTION_WEIGHT * distribution['penalty'])
+              + DISTRIBUTION_WEIGHT * night_penalty)
     if not p.get('overtimeSpacing'):
         minor += OVERTIME_DISTRIBUTION_WEIGHT * overtime_distribution['penalty']
     spacing = {}
@@ -164,6 +166,10 @@ def metrics(p, assignments):
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,
             **({'overtimePreferred': True} if preferred else {}),
             **({'nightDistributionPenalty': distribution['penalty']} if p.get('nightDistribution') else {}),
+            **({'nightGapExcessTotal': distribution['gapExcessTotal'],
+                 'nightGapExcessMax': distribution['gapExcessMax'],
+                 'nightCombinedPenalty': distribution['combinedPenalty']}
+                if p.get('nightGapSpacing') else {}),
             **({'overtimeDistributionPenalty': overtime_distribution['penalty']} if p.get('overtimeDistribution') else {}),
             **spacing,
             'surplusTotal': surplus,

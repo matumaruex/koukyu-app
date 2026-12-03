@@ -87,6 +87,11 @@ def normalize(raw):
     p.setdefault('nightDistribution', False)
     if type(p['nightDistribution']) is not bool:
         raise ValueError('nightDistribution must be boolean.')
+    p.setdefault('nightGapSpacing', False)
+    if type(p['nightGapSpacing']) is not bool:
+        raise ValueError('nightGapSpacing must be boolean.')
+    if p['nightGapSpacing'] and not p['nightDistribution']:
+        raise ValueError('nightGapSpacing requires nightDistribution.')
     p.setdefault('overtimeDistribution', False)
     if type(p['overtimeDistribution']) is not bool:
         raise ValueError('overtimeDistribution must be boolean.')

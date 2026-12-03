@@ -14,9 +14,9 @@ from . import ab_distribution, overtime_spacing
 from .background_normal import allocation_rank
 from .allocation import POLICY, AB_POLICY, STAFFING_POLICY, LEGACY_POLICY, covers, metrics, weights, quality_value, minor_unit, overtime_scales
 from .night_preferences import report as preference_report
-from .night_distribution import build as distribution_build, report as distribution_report, POLICY as DISTRIBUTION_POLICY
+from .night_distribution import build as distribution_build, report as distribution_report, policy as distribution_policy, polish as distribution_polish
 from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
-from .quality_search import search as quality_search
+from .quality_search import search as quality_search, reconcile_resume
 from .isolated_work import count as isolated_count, WORK_SHIFTS, POLICY as ISOLATED_POLICY
 from .rest_streak import candidate_ends as streak_ends, count as streak_count, POLICY as STREAK_POLICY
 from .rest_blocks import report as rest_report, user_fixed_off, balance_report as rest_balance_report
@@ -132,7 +132,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         resume = None
     if p['restCountBalance'] and resume is not None and resume.get('restBalancePolicy') != 'actual-rest-1':
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
-    if resume is not None and resume.get('nightDistributionPolicy') != (DISTRIBUTION_POLICY if p['nightDistribution'] else None):
+    if resume is not None and resume.get('nightDistributionPolicy') != (distribution_policy(p) if p['nightDistribution'] else None):
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     overtime_policy = OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None
     if p['overtimeSpacing']:
@@ -180,7 +180,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     requested_seconds = seconds
     ab_seconds = min(1.0, seconds * 0.02) if p['abDistribution'] and optimize and not relax_wishes else 0
     spacing_seconds = min(1.5, seconds * 0.04) if p['overtimeSpacing'] and optimize and not relax_wishes else 0
-    seconds -= ab_seconds + spacing_seconds
+    night_seconds = min(1.0, seconds * 0.02) if p.get('nightGapSpacing') and optimize and not relax_wishes else 0
+    seconds -= ab_seconds + spacing_seconds + night_seconds
     model = cp_model.CpModel()
     # おまかせ経路だけで使う。通常の計算・署名・優先順位は従来どおり。
     holiday_plan = _holiday_plan.bind(model, p) if _holiday_plan is not None else None
@@ -493,17 +494,26 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     placement_addend = None
     # 配置の仕上げだけで評価する。集中が残っても必須違反にはしない。
     if not relax_wishes and (optimize or allow_staffing_shortfall):
-        quality.append(distribution_build(model, p, x, night_total_by_sid))
+        defer_night = quality_first and p.get('nightGapSpacing')
+        if not defer_night:
+            quality.append(distribution_build(model, p, x, night_total_by_sid))
         if p['overtimeSpacing']:
             def spacing_cost():
                 return OVERTIME_DISTRIBUTION_WEIGHT * overtime_spacing.placement_cost(model, n, x, overtime_total_by_sid)
             if quality_first:
                 # 必要人数・残業回数を計算中は、まだ使わない配置用の変数を作らない。
-                placement_addend = spacing_cost
+                # 新方式の夜勤は全項を配置段階で1回だけ、残業の配置項と同じ呼び出しで生成する。
+                if defer_night:
+                    def placement_addend():
+                        return distribution_build(model, p, x, night_total_by_sid) + spacing_cost()
+                else:
+                    placement_addend = spacing_cost
             else:
                 quality.append(spacing_cost())
         else:
             quality.append(overtime_distribution_build(model, p, x, overtime_total_by_sid))
+            if defer_night:
+                placement_addend = lambda: distribution_build(model, p, x, night_total_by_sid)
     night_spread = 0
     if night_totals:
         high, low = model.new_int_var(0, n, 'night_high'), model.new_int_var(0, n, 'night_low')
@@ -954,7 +964,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             if p['restCountBalance']:
                 quality_result['info']['resume']['restBalancePolicy'] = 'actual-rest-1'
             if p['nightDistribution']:
-                quality_result['info']['resume']['nightDistributionPolicy'] = DISTRIBUTION_POLICY
+                quality_result['info']['resume']['nightDistributionPolicy'] = distribution_policy(p)
             if overtime_policy:
                 quality_result['info']['resume']['overtimeDistributionPolicy'] = overtime_policy
             if p['excludeNightFromConsecutive']:
@@ -1086,6 +1096,20 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         if refined is not assignments and result.pop('previousKept', False):
             result.pop('explanation', None)
         assignments = refined
+    if night_seconds:
+        started = time.monotonic()
+        budget = night_seconds if _deadline is None else min(night_seconds, _deadline - started)
+        refined = distribution_polish(p, raw, assignments, budget)
+        result['seconds'] = round(result['seconds'] + time.monotonic() - started, 3)
+        if refined is not assignments:
+            if result.pop('previousKept', False):
+                result.pop('explanation', None)
+            if result.get('search', {}).get('resume'):
+                result['search']['resume'] = reconcile_resume(
+                    p, result['search']['resume'], refined,
+                    priority_of=priority_of, has_priority=has_priority,
+                    overtime_scaled=overtime_scaled)
+            assignments = refined
     preferences = preference_report(p, assignments)
     if has_priority and not keep_previous and len(preferences['unmet']) != (priority_value // preference_weight) % (len(preference_misses) + 1):
         return {'status': 'VALIDATION_FAILED', 'errors': ['希望休の確認結果が計算と一致しません。']}

@@ -7,7 +7,7 @@ from solver.engine import solve
 from solver.input_data import normalize
 from solver.validator import validate
 from solver.allocation import metrics, weights
-from solver.night_distribution import build, report, POLICY, WEIGHT
+from solver.night_distribution import build, report, polish as night_polish, POLICY, GAP_POLICY, WEIGHT, score_bound
 from solver.quality_search import search
 from solver.service import check_resume
 from solver.tests.test_overtime_fairness import overtime_fixture
@@ -111,6 +111,126 @@ class NightDistributionTests(unittest.TestCase):
                 self.assertEqual(solver.solve(model), cp_model.OPTIMAL)
                 rows = {'s0': {str(d): 'night' if d in days else 'off' for d in range(1, n + 1)}}
                 self.assertEqual(solver.value(expression), WEIGHT * report(p, rows)['penalty'])
+
+    def gap_report(self, days, year=2026, month=10):
+        p = normalize({'year': year, 'month': month, 'nightDistribution': True,
+                       'nightGapSpacing': True,
+                       'staff': [{'id': 's0', 'type': 'full', 'nightShiftType': 'all'}]})
+        n = p['days']
+        rows = {'s0': {str(d): 'night' if d in days else 'off' for d in range(1, n + 1)}}
+        return p, report(p, rows)
+
+    def test_gap_scoring_back_loaded_row(self):
+        _, r = self.gap_report([11, 16, 21, 27, 31])
+        self.assertEqual(r['policy'], GAP_POLICY)
+        self.assertEqual(r['penalty'], 0)
+        self.assertEqual(r['gapExcessTotal'], 4)
+        self.assertEqual(r['gapExcessMax'], 4)
+        self.assertEqual(r['combinedPenalty'], 8)
+        row = r['byStaff']['s0']
+        self.assertEqual(row['leadingBlank'], 10)
+        self.assertEqual(row['blankLimit'], 6)
+
+    def test_gap_scoring_even_row_and_reversal(self):
+        _, r = self.gap_report([3, 10, 16, 23, 29])
+        self.assertEqual((r['gapExcessTotal'], r['gapExcessMax'], r['combinedPenalty']), (0, 0, 0))
+        _, fwd = self.gap_report([11, 16, 21, 27, 31])
+        _, rev = self.gap_report([32 - d for d in [11, 16, 21, 27, 31]][::-1])
+        self.assertEqual(rev['combinedPenalty'], fwd['combinedPenalty'])
+        self.assertEqual(rev['byStaff']['s0']['leadingBlank'], fwd['byStaff']['s0']['trailingBlank'])
+        self.assertEqual(rev['byStaff']['s0']['trailingBlank'], fwd['byStaff']['s0']['leadingBlank'])
+
+    def test_gap_scoring_interior_and_sparse(self):
+        _, r = self.gap_report([2, 7, 12, 24, 29])
+        self.assertEqual((r['penalty'], r['gapExcessTotal'], r['gapExcessMax']), (0, 5, 5))
+        self.assertEqual(r['byStaff']['s0']['maxInteriorDistance'], 12)
+        _, r = self.gap_report([1, 31])
+        self.assertEqual(r['byStaff']['s0']['blankLimit'], 15)
+        self.assertEqual((r['gapExcessTotal'], r['gapExcessMax']), (14, 14))
+        _, r = self.gap_report([1, 8, 15, 22, 29])
+        self.assertEqual((r['gapExcessTotal'], r['gapExcessMax']), (0, 0))
+        _, r = self.gap_report([1, 9, 15, 22, 29])
+        self.assertEqual((r['gapExcessTotal'], r['gapExcessMax']), (1, 1))
+
+    def test_gap_scoring_zero_and_one_night(self):
+        for days in ([], [1], [16], [31]):
+            _, r = self.gap_report(days)
+            self.assertEqual((r['gapExcessTotal'], r['gapExcessMax'], r['combinedPenalty']), (0, 0, 0))
+            self.assertIsNone(r['byStaff']['s0']['blankLimit'])
+        _, r = self.gap_report([16])
+        self.assertEqual(r['byStaff']['s0']['leadingBlank'], 15)
+        self.assertEqual(r['byStaff']['s0']['trailingBlank'], 15)
+        _, r = self.gap_report([])
+        self.assertIsNone(r['byStaff']['s0']['leadingBlank'])
+
+    def test_gap_model_matches_report_in_28_to_31_day_periods(self):
+        for year, month in [(2026, 2), (2028, 2), (2026, 9), (2026, 10)]:
+            p = normalize({'year': year, 'month': month, 'nightDistribution': True,
+                           'nightGapSpacing': True,
+                           'staff': [{'id': 's0', 'type': 'full', 'nightShiftType': 'all'}]})
+            n = p['days']
+            cases = ([], [n], [1], [1, n], [2, 8, 14, 20, 26],
+                     [11, 16, 21, 27, 31] if n == 31 else [3, 9, 15, 21, 27])
+            for days in cases:
+                days = [d for d in days if d <= n]
+                model = cp_model.CpModel()
+                x = {('s0', d - 1, 'night'): model.new_constant(int(d in days)) for d in range(1, n + 1)}
+                total = model.new_constant(len(days))
+                expression = build(model, p, x, {'s0': total})
+                solver = cp_model.CpSolver()
+                self.assertEqual(solver.solve(model), cp_model.OPTIMAL)
+                rows = {'s0': {str(d): 'night' if d in days else 'off' for d in range(1, n + 1)}}
+                scored = report(p, rows)
+                self.assertEqual(solver.value(expression), WEIGHT * scored['combinedPenalty'])
+                self.assertLessEqual(scored['combinedPenalty'], score_bound(p))
+
+    def rotation_fixture(self):
+        rows = {f's{i}': {str(d): 'off' for d in range(1, 32)} for i in range(6)}
+        for day in range(1, 32):
+            sid = f's{(day - 1) % 6}'
+            rows[sid][str(day)] = 'night'
+            if day < 31:
+                rows[sid][str(day + 1)] = 'nightOff'
+        raw = {'year': 2026, 'month': 10, 'requiredStaff': [0, 0, 0],
+               'maxReducedSundays': 0, 'nightDistribution': True, 'nightGapSpacing': True,
+               'history': {f's{i}': ['off'] * 7 for i in range(6)},
+               'staff': [{'id': f's{i}', 'type': 'full', 'nightShiftType': 'all',
+                          'monthlyDaysOff': 0, 'maxConsecutive': 5} for i in range(6)]}
+        return raw, rows
+
+    def skewed_rotation(self):
+        raw, rows = self.rotation_fixture()
+        for day in (1, 2, 3, 22, 23, 24):
+            rows['s0'][str(day)], rows['s3'][str(day)] = rows['s3'][str(day)], rows['s0'][str(day)]
+        return raw, rows
+
+    def test_gap_polish_restores_rotation(self):
+        raw, rows = self.skewed_rotation()
+        p = normalize(raw)
+        before = report(p, rows)
+        self.assertEqual((before['gapExcessTotal'], before['gapExcessMax'], before['penalty']), (6, 5, 8))
+        refined = night_polish(p, raw, rows, 30)
+        after = report(p, refined)
+        self.assertEqual((after['gapExcessTotal'], after['gapExcessMax'], after['penalty']), (0, 0, 0))
+        self.assertEqual(validate(raw, refined), [])
+        for sid in rows:
+            for kind in ('night', 'off', 'overtime'):
+                self.assertEqual(sum(v == kind for v in refined[sid].values()),
+                                 sum(v == kind for v in rows[sid].values()))
+
+    def test_gap_polish_respects_locked_and_requests(self):
+        raw, rows = self.skewed_rotation()
+        # 全マス固定なら、改善できる交換があっても1マスも動かさない。
+        locked_raw = deepcopy(raw)
+        locked_raw['locked'] = {sid: dict(row) for sid, row in rows.items()}
+        p = normalize(locked_raw)
+        self.assertIs(night_polish(p, locked_raw, rows, 30), rows)
+        # 希望休のあるマスは、他の交換で改善できても決して変えない。
+        requested_raw = deepcopy(raw)
+        requested_raw['requests'] = {'s0': [22]}
+        p = normalize(requested_raw)
+        refined = night_polish(p, requested_raw, rows, 30)
+        self.assertEqual(refined['s0']['22'], rows['s0']['22'])
 
     def test_old_resume_does_not_reuse_the_old_placement_proof(self):
         raw, before = clustered_fixture()
