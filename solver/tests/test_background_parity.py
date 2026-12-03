@@ -9,6 +9,23 @@ from solver.background_normal import create_normal, normal, rank
 HERE=Path(__file__).parent
 
 class BackgroundParityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_keeps_unconfirmed_stages_and_actual_budget_exit(self):
+        for done in (False, True):
+            response = {'status': 'FEASIBLE', 'seconds': 60, 'assignments': {'s0': {'1': 'early'}},
+                        'search': {'done': done, 'continueRecommended': not done,
+                                   'unconfirmedStages': ['placement'],
+                                   'reason': 'stalled' if done else 'placement_unconfirmed'}}
+            async def solve(_):
+                return response
+            result = await normal({}, None, solve)
+            script = ('const flow=require("./public/creation-workflow.js");'
+                      'flow.run({input:{},nextSeed:()=>1,request:async()=>(' + json.dumps(response)
+                      + ')}).then(r=>console.log(JSON.stringify(r.rounds)));')
+            rounds = json.loads(subprocess.check_output(['node', '-e', script], cwd=HERE.parent.parent))
+            self.assertEqual(result['rounds'], rounds)
+            self.assertEqual(rounds[-1]['unconfirmedStages'], ['placement'])
+            self.assertEqual(bool(rounds[-1].get('timeLimitReached')), not done)
+
     def test_staffing_target_rank_matches_local_browser(self):
         # 不足 → 超過 → 残業合計。残業を増やすだけの候補は採用しない。
         candidates = [

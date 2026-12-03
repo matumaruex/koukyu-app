@@ -83,7 +83,8 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
         seconds += elapsed
         search = r.get('search') or {}
         rounds.append({'seconds': elapsed, 'status': r.get('status'), 'reason': search.get('reason'),
-                       'stage': (search.get('resume') or {}).get('stage')})
+                       'stage': (search.get('resume') or {}).get('stage'),
+                       **({'unconfirmedStages': search['unconfirmedStages']} if 'unconfirmedStages' in search else {})})
         lower = r.get('shortfallLowerBound')
         if isinstance(lower, int) and not isinstance(lower, bool): bound = max(bound or 0, lower)
         improved = candidate(r) and (not best or compare(r, best) <= 0)
@@ -98,6 +99,8 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
             break
         if not (search.get('continueRecommended') is True or status == 'UNKNOWN'): break
         resume = search.get('resume') if improved or not best else None
+        if max_seconds - seconds <= .1:
+            rounds[-1]['timeLimitReached'] = True
     if best and bound is not None and isinstance(best.get('staffingShortfallTotal'), int):
         best = {**best, 'shortfallLowerBound': min(bound, best['staffingShortfallTotal'])}
     return {**({'initialRank': initial_rank} if initial_rank is not None else {}), 'best': best, 'last': last, 'seconds': seconds, 'rounds': rounds, 'error': '計算を完了できませんでした。' if last and last.get('status') == 'WORKER_ERROR' else None, 'done': done, 'stale': False}

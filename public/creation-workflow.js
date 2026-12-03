@@ -32,7 +32,8 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
    if(!rounds.length)initialRank=r.initialRank;
    last=r;
    const elapsed=Number.isFinite(r.seconds)&&r.seconds>=0?r.seconds:budget;
-   seconds+=elapsed;rounds.push({seconds:elapsed,status:r.status,reason:r.search?.reason||null,stage:r.search?.resume?.stage||null});
+   seconds+=elapsed;rounds.push({seconds:elapsed,status:r.status,reason:r.search?.reason||null,stage:r.search?.resume?.stage||null,
+    ...(Array.isArray(r.search?.unconfirmedStages)?{unconfirmedStages:r.search.unconfirmedStages}:{})});
    // 理論上の下限は回を重ねても有効なので、いちばん高い値を使う。
    if(Number.isInteger(r.shortfallLowerBound))shortfallBound=Math.max(shortfallBound??0,r.shortfallLowerBound);
    const improved=candidate(r)&&(!best||compare(r,best)<=0);
@@ -42,7 +43,7 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
    if(!(r.search?.continueRecommended===true||r.status==='UNKNOWN'))break;
    // 続きは、今いちばん良い表から再開する（悪化した応答の段階情報は使わない）。
    resume=improved||!best?(r.search?.resume||null):null;
-   if(MAX_SECONDS-seconds<=0.1)break;
+   if(MAX_SECONDS-seconds<=0.1){rounds.at(-1).timeLimitReached=true;break;}
    onExtend(r);
   }catch(e){if(!isCurrent())return {stale:true};error=e;break;}
  }
