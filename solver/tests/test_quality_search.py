@@ -63,6 +63,7 @@ class QualitySearchTests(unittest.TestCase):
         self.assertTrue(r['previousKept'])
         self.assertFalse(r['shortfallProvenMinimum'])
         self.assertTrue(r['search']['continueRecommended'])
+        self.assertIn('placement', r['search']['unconfirmedStages'])
 
     def test_new_api_mode_overrides_legacy_candidate_timer(self):
         with patch('solver.service.solve', return_value={'status':'UNKNOWN'}) as calculation:

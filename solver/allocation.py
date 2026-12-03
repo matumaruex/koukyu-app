@@ -5,7 +5,7 @@ from .night_distribution import bound as distribution_bound, report as distribut
 from .overtime_distribution import bound as overtime_distribution_bound, report as overtime_distribution_report, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 from .overtime_spacing import profile as spacing_profile, low_count_totals
 
-POLICY = 'quality-first-25'
+POLICY = 'quality-first-26'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'
@@ -55,6 +55,10 @@ def minor_unit(p):
     return 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_bound
 
 
+def early_percent(early, days):
+    return (200 * early + days) // (2 * days) if days else None
+
+
 def ab_ratio_report(p, assignments):
     rows = {}
     for st in p['staff']:
@@ -64,10 +68,10 @@ def ab_ratio_report(p, assignments):
         a, b = values.count('early'), values.count('late')
         days = a + b
         rows[st['id']] = {'early': a, 'late': b, 'days': days,
-                         'earlyPercent': (200 * a + days) // (2 * days) if days else None}
+                         'earlyPercent': early_percent(a, days)}
     total_a = sum(row['early'] for row in rows.values())
     total_days = sum(row['days'] for row in rows.values())
-    target = (200 * total_a + total_days) // (2 * total_days) if total_days else None
+    target = early_percent(total_a, total_days)
     deviation = sum(abs(row['earlyPercent'] - target) for row in rows.values() if row['days'])
     return {'targetAPercent': target, 'deviationTotal': deviation, 'byStaff': rows,
             'comparedStaff': [sid for sid, row in rows.items() if row['days']]}

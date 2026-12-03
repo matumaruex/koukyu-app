@@ -1,8 +1,9 @@
-"""勤務日・月のA/B回数・毎日の必要人数を保つ、通常作成の仕上げ。"""
+"""同日のA・B交換で月間比率を近づけ、次に各人の回数を保って月内の集中を減らす。"""
 from time import monotonic
 
 from ortools.sat.python import cp_model
-from .early_streak import three_day_limits
+from .allocation import ab_ratio_report, early_percent
+from .early_streak import EARLY_SHIFTS, three_day_limits
 
 WINDOW = 10
 
@@ -28,11 +29,73 @@ def penalty(p, rows):
     return score
 
 
+def _balance_by_swaps(p, rows, deadline):
+    report = ab_ratio_report(p, rows)
+    target = report['targetAPercent']
+    if not report['deviationTotal']:
+        return rows
+    choices = [[] for _ in range(p['days'])]
+    calendars, counts, costs = {}, {}, {}
+    restricted = set()
+    for st, shifts in _daily(p, rows):
+        sid = st['id']
+        stats = report['byStaff'][sid]
+        n = stats['days']
+        if not n:
+            continue
+        counts[sid] = stats['early']
+        costs[sid] = [abs(early_percent(a, n) - target) for a in range(n + 1)]
+        calendars[sid] = p['history'][sid][-2:] + shifts + ['off', 'off']
+        if st['noThreeEarly']:
+            restricted.add(sid)
+        for i, shift in enumerate(shifts):
+            if (shift in ('early', 'late') and i + 1 not in p['locked'].get(sid, {})
+                    and i + 1 not in p['shiftRequests'].get(sid, {})):
+                choices[i].append(sid)
+
+    improved = rows
+    while monotonic() < deadline:
+        best_gain, best = 0, None
+        for i, staff in enumerate(choices):
+            # 別々に最良の出し手・受け手を探すと、全ペアを調べず同じ最大改善が得られる。
+            at = i + 2
+            donor = recipient = None
+            give = take = -1  # 差が広がる職員（改善量が負）は交換に含めない。
+            for sid in staff:
+                row, a, cost = calendars[sid], counts[sid], costs[sid]
+                if row[at] == 'early':
+                    delta = cost[a] - cost[a - 1]
+                    if delta > give:
+                        give, donor = delta, sid
+                else:
+                    if sid in restricted and any(row[at + x] in EARLY_SHIFTS and row[at + y] in EARLY_SHIFTS
+                                                 for x, y in ((-2, -1), (-1, 1), (1, 2))):
+                        continue
+                    delta = cost[a] - cost[a + 1]
+                    if delta > take:
+                        take, recipient = delta, sid
+            if donor is not None and recipient is not None and give + take > best_gain:
+                best_gain, best = give + take, (i, donor, recipient)
+        if best is None:
+            break
+        if improved is rows:
+            improved = {sid: dict(row) for sid, row in rows.items()}
+        i, donor, recipient = best
+        counts[donor] -= 1
+        counts[recipient] += 1
+        calendars[donor][i + 2], calendars[recipient][i + 2] = 'late', 'early'
+        improved[donor][str(i + 1)], improved[recipient][str(i + 1)] = 'late', 'early'
+    return improved
+
+
 def polish(p, rows, seconds):
-    """各10日間の集中を減らせる場合だけ入れ替え、同じ改善なら変更マスを少なくする。"""
-    deadline = monotonic() + seconds
+    if seconds <= 0:
+        return rows
+    start = monotonic()
+    deadline = start + seconds
+    rows = _balance_by_swaps(p, rows, start + seconds / 3)
     original = penalty(p, rows)
-    if not original or seconds <= 0:
+    if not original or monotonic() >= deadline:
         return rows
     model = cp_model.CpModel()
     daily = [[] for _ in range(p['days'])]

@@ -238,9 +238,10 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         if overtime_spread is not None and not arithmetic and not proven.get('overtime_fairness'):
             pending, idle = 'overtime_fairness', 0
     done = pending is None and status != cp_model.INFEASIBLE
+    unconfirmed = [k for k in STAGES if exprs[k] is not None and not proven.get(k)]
     all_proven = False
     if candidate is not None and status != cp_model.INFEASIBLE:
-        all_proven = all(proven.get(k) for k in STAGES if exprs[k] is not None)
+        all_proven = not unconfirmed
         status = cp_model.OPTIMAL if all_proven else cp_model.FEASIBLE if actual_candidate else cp_model.UNKNOWN
     if solver is None:
         solver = cp_model.CpSolver()
@@ -264,7 +265,7 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
             'overtimeProven': overtime_proven, 'overtimeSpreadProven': overtime_spread_proven,
             'lowerBound': lower_bound, 'priorityBound': priority_bound,
             'seconds': time.monotonic() - start,
-            'info': {'stages': stages, 'done': done, 'majorQualityReady': bool(major_ready),
+            'info': {'stages': stages, 'done': done, 'unconfirmedStages': unconfirmed, 'majorQualityReady': bool(major_ready),
                      'continueRecommended': bool(keep_going),
                      'resume': {'stage': pending, 'idle': round(idle, 2), 'proven': proven,
                                 'proofValues': {k: proof_values[k] for k in proven}} if keep_going else None,
