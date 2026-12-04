@@ -13,6 +13,29 @@ const row=n=>Object.fromEntries(Array.from({length:31},(_,i)=>[String(i+1),i<n*2
 (async()=>{
  for(const v of [null,true,'2',-1,5,1.5])assert.throws(()=>preference.check(v));
  assert.equal(preference.check(undefined),0);
+ const exactApp=harness(null,{current:raw});
+ for(const setting of ['0','6','auto']){
+  exactApp.eval("editStaff(data.staff[0])");
+  const selects=exactApp.nodes['dialog-body'].all('select');
+  const exact=selects.find(s=>s.children.some(o=>o.text==='0回ちょうど'));
+  const soft=selects.find(s=>s.children.some(o=>o.text==='多め（＋2回目安）'));
+  soft.value='2';exact.value=setting;exact.onchange();
+  assert.equal(soft.disabled,setting!=='auto');
+  exactApp.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});
+  const payload=exactApp.get('inputData()'),st=payload.p.staff[0];
+  if(setting==='auto'){assert.equal(st.overtimePreference,2);assert(!Object.hasOwn(st,'overtimeExact'));}
+  else{
+   assert.equal(st.overtimeExact,Number(setting));assert(!Object.hasOwn(st,'overtimePreference'));
+   assert(payload.signature.startsWith('rules-3.105:'));
+   exactApp.ctx.exactRows={a:row(Number(setting)),b:row(3),c:row(3),p:row(0)};
+   exactApp.eval('schedule().assignments=clone(exactRows);schedule().workSignature=inputData().signature;render()');
+   assert(exactApp.eval('allocationSummary()').text.includes('職員A：'+setting+'回 ／ 確定'+setting+'回'));
+   exactApp.eval('saveTableDialog()');await exactApp.click('保存する');
+   const restored=harness(null,{current:exactApp.get('RosterStorage.persisted(data)')});
+   assert.equal(restored.get('data.savedTables.at(-1).staff[0].overtimeExact'),Number(setting));
+   assert.equal(restored.get('inputData().p.staff[0].overtimeExact'),Number(setting));
+  }
+ }
  for(const level of [3,4]){
   const app=harness(null,{current:raw});
   app.eval("editStaff(data.staff[0])");

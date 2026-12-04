@@ -155,6 +155,13 @@ def normalize(raw):
             st.setdefault(field, False)
             if type(st[field]) is not bool:
                 raise ValueError(f'{sid}: {field} must be boolean.')
+        exact = st.get('overtimeExact')
+        if exact is not None:
+            if type(exact) is not int or not 0 <= exact <= OVERTIME_MONTHLY_LIMIT:
+                raise ValueError(f'{sid}: 残業の確定数は0〜6回で指定してください。')
+            if st['type'] == 'part' or not st['canOvertime']:
+                raise ValueError(f'{sid}: 残業可能な職員だけ確定数を指定できます。')
+            st['overtimePreference'] = 0
         if p['excludeNightFromConsecutive']:
             st['excludeNightFromConsecutive'] = True
         if st['noConsecutiveRest'] and st['minConsecutiveRest']:

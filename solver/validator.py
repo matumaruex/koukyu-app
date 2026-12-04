@@ -137,6 +137,9 @@ def validate(raw, assignments):
             fail('isolated_work', sid, max(1, day), '公休に挟まれた1日だけの出勤があります。')
             errors[-1]['workDay'] = day
         cap = overtime_profile(p, st)['cap']
+        if st.get('overtimeExact') is not None and values.count('overtime') != st['overtimeExact']:
+            fail('overtime_exact', sid, detail='残業の確定数と一致しません。')
+            errors[-1].update(actual=values.count('overtime'), required=st['overtimeExact'])
         if values.count('overtime') > cap:
             fail('overtime_limit', sid, detail=f"{values.count('overtime')} > {cap}")
             errors[-1].update(actual=values.count('overtime'), limit=cap)

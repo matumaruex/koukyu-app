@@ -7,6 +7,7 @@ from solver.allocation import metrics, weights, overtime_scales
 from solver.overtime_preference import minimum_balance, offsets
 from solver.input_data import normalize
 from solver.engine import solve
+from solver.service import check_resume
 from solver.validator import validate
 from solver.tests.test_overtime_fairness import overtime_fixture
 from solver.tests.test_proportional_overtime import leave_fixture
@@ -39,6 +40,35 @@ def run(raw, **kw):
 
 
 class PreferenceTests(unittest.TestCase):
+    def test_exact_counts_survive_shortfall_and_override_soft_preferences(self):
+        raw, _ = overtime_fixture()
+        raw['staff'][0].update(overtimeExact=0, overtimePreference=4)
+        raw['staff'][1]['overtimeExact'] = 5
+        result = run(raw)
+        counts = result['overtimeFairness']['byStaff']
+        self.assertEqual((counts['s0'], counts['s1']), (0, 5))
+        self.assertNotIn('overtime_exact', [e['code'] for e in validate(raw, result['assignments'])])
+        raw['staff'][1]['overtimeExact'] = 6
+        issue, = [e for e in validate(raw, result['assignments']) if e['code'] == 'overtime_exact']
+        self.assertEqual((issue['actual'], issue['required']), (5, 6))
+
+    def test_resume_preserves_zero_and_positive_exact_counts(self):
+        data = {'stage': 'placement', 'exactOvertime': {'s0': 0, 's1': 5}}
+        self.assertEqual(check_resume(data, True)['exactOvertime'], data['exactOvertime'])
+        for invalid in ([], {'s0': True}, {'s0': 7}):
+            with self.assertRaises(ValueError):
+                check_resume(dict(data, exactOvertime=invalid), True)
+
+    def test_impossible_exact_count_remains_hard_even_in_draft(self):
+        raw, baseline = overtime_fixture()
+        raw['locked'] = baseline
+        raw['staff'][0]['overtimeExact'] = 0
+        self.assertEqual(run(raw)['status'], 'INFEASIBLE')
+        for value in (-1, True, '3', 7):
+            raw['staff'][0]['overtimeExact'] = value
+            with self.assertRaises(ValueError):
+                normalize(raw)
+
     def test_two_welcome_staff_get_five_others_three_with_same_total(self):
         raw = six_overtime_fixture()
         raw['staff'][0]['overtimePreference'] = 2
