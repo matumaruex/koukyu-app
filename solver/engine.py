@@ -214,7 +214,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     # 公平性の数え方が異なる旧版の続きからは、段階と最少証明を引き継がない。
     early_streak_staff = sorted(st['id'] for st in p['staff'] if st['noThreeEarly'])
-    if resume is not None and resume.get('noThreeEarlyStaff', []) != early_streak_staff:
+    exact_overtime = {st['id']: st['overtimeExact'] for st in p['staff'] if st.get('overtimeExact') is not None}
+    if resume is not None and (resume.get('noThreeEarlyStaff', []) != early_streak_staff
+                               or resume.get('exactOvertime', {}) != exact_overtime):
         resume = None
     if p['restCountBalance'] and resume is not None and resume.get('restBalancePolicy') != 'actual-rest-1':
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
@@ -549,6 +551,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         ot = sum(x[sid, d, 'overtime'] for d in range(n))
         # 月6回まで。希望休が公休の最低日数を超える人は、出勤できる日数の比率で縮めた回数まで。
         required(ot <= (holiday_plan.cap(sid) if holiday_plan is not None else ot_profile['cap']), sid + '_ot', ot_label)
+        if st.get('overtimeExact') is not None:
+            required(ot == st['overtimeExact'], sid + '_ot_exact', label + f"の残業は月{st['overtimeExact']}回ちょうど")
         extra = model.new_int_var(-n, n, sid + '_extra_off')
         model.add(extra == off - minimum_off)
         extra_off.append(extra)
@@ -1056,6 +1060,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             **({'overtimeDistributionPolicy': overtime_policy} if overtime_policy else {}),
             **({'nightConsecutivePolicy': 'exclude-night-1'} if p['excludeNightFromConsecutive'] else {}),
             **({'restStreakPolicy': streak_policy} if streak_policy else {}),
+            **({'exactOvertime': exact_overtime} if exact_overtime else {}),
             **({'noThreeEarlyStaff': early_streak_staff} if early_streak_staff else {}),
             **({'isolatedWorkPolicy': isolated_policy} if isolated_policy else {}),
             **({'historyPolicy': history_policy} if history_policy else {}),
