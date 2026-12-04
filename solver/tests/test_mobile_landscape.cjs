@@ -25,7 +25,7 @@ const body=h=>h.nodes['dialog-body'];
  open(h);assert(h.nodes.dialog.open);assert(h.nodes.dialog.className.includes('landscape-dialog'));
  assert(!body(h).all('button').some(b=>b.text.startsWith('注意')));
  assert.equal(body(h).className,'landscape-body');assert(body(h).text.includes('作成時の職員A'));assert(body(h).text.includes('公休表'));
- assert(body(h).all('table').length===1);assert(body(h).all('td').every(td=>!td.onclick&&td.attributes.role!=='button'));
+ assert(body(h).all('table').length===1);assert(body(h).all('td').some(td=>td.onclick&&td.attributes.role==='button'));
  assert.deepEqual(body(h).all('table')[0].all('tr').slice(2).map(r=>r.children.map(c=>c.text)),originalRows);
  for(const text of ['記号・ルールの説明','赤い文字','A 早出7:00','表は上下左右にスクロールできます。','連休の確認'])assert(!body(h).text.includes(text),text);
  assert(!body(h).all('div').some(e=>e.className==='month-heading'||e.className==='month-guide'));
@@ -51,6 +51,13 @@ const body=h=>h.nodes['dialog-body'];
  assert.deepEqual(narrowRows.map(r=>r.children[0].text),['久木山','松井']);assert.equal(narrowRows[0].children[0].attributes.title,'久 木　山');assert(narrowRows[0].children[0].attributes['aria-label'].includes('久 木　山'));
  assert.deepEqual(narrowRows.map(r=>r.children.slice(1).map(c=>c.text)),normal.all('tr').filter(r=>r.className==='roster-staff-row').map(r=>r.children.slice(1).map(c=>c.text)));
  await compact.click('閉じる');assert.deepEqual(compact.get('data'),compactData);assert.deepEqual([...compact.values],compactStorage);assert.equal(compact.get('inputData().signature'),compactSignature);assert.equal(compact.calls.length,0);
+
+ const editing=start();open(editing);await editing.click('文字を大きく');
+ const cell=()=>body(editing).all('td').find(td=>td.attributes.role==='button');
+ cell().click();await editing.click('閉じる');assert(body(editing).className.includes('landscape-enlarged'));
+ cell().click();body(editing).all('select')[0].value='late';await editing.click('変更を反映');
+ assert.equal(editing.get('schedule().assignments.a[1]'),'late');
+ assert(body(editing).className.includes('landscape-enlarged'));assert.equal(cell().text,'B');
 
  // 条件を変更済みの作業表も、当時の職員と希望で表示し、新しい入力へ混ぜない。
  const stale=start();stale.eval("data.staff[0].name='変更後の職員A';data.staff[0].monthlyDaysOff=10;save(true);render()");
