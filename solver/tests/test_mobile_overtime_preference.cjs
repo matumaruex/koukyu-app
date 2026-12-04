@@ -19,7 +19,14 @@ const row=n=>Object.fromEntries(Array.from({length:31},(_,i)=>[String(i+1),i<n*2
   const selects=exactApp.nodes['dialog-body'].all('select');
   const exact=selects.find(s=>s.children.some(o=>o.text==='0回ちょうど'));
   const soft=selects.find(s=>s.children.some(o=>o.text==='多め（＋2回目安）'));
-  soft.value='2';exact.value=setting;exact.onchange();
+  const mode=selects.find(s=>s.children.some(o=>o.text==='回数を指定'));
+  assert.equal(mode.value,setting==='0'?'guide':'exact');
+  if(setting!=='0')assert.equal(soft.value,'2');
+  soft.value='2';mode.value=setting==='auto'?'guide':'exact';mode.onchange();
+  if(setting!=='auto')exact.value=setting;
+  const labels=exactApp.nodes['dialog-body'].all('label');
+  assert.equal(labels.find(l=>l.children.includes(exact)).hidden,setting==='auto');
+  assert.equal(labels.find(l=>l.children.includes(soft)).hidden,setting!=='auto');
   assert.equal(soft.disabled,setting!=='auto');
   exactApp.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});
   const payload=exactApp.get('inputData()'),st=payload.p.staff[0];
