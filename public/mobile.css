@@ -267,8 +267,9 @@ dialog.landscape-dialog{position:fixed;inset:0;margin:0;width:100vw;width:100dvw
 .landscape-body{width:100vh;width:100dvh;height:100vw;height:100dvw;transform:translate(-50%,-50%) rotate(90deg);padding:max(8px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-top))}
 }
 @media screen and (min-width:900px) and (hover:hover) and (pointer:fine){
- .landscape-body .month-table{height:100%;font-size:clamp(14px,1.25vw,24px)}
- .landscape-body.landscape-enlarged .month-table{font-size:clamp(18px,1.55vw,30px)}
+ .landscape-body{padding:clamp(16px,2.5vh,32px) clamp(24px,3vw,64px)}
+ .landscape-body .month-table{height:100%;font-size:clamp(14px,1.1vw,21px)}
+ .landscape-body.landscape-enlarged .month-table{font-size:clamp(17px,1.35vw,26px)}
  .landscape-body .month-table .roster-staff-row>th,.landscape-body .month-table .roster-staff-row>td{height:auto}
 }
 @media print{dialog.landscape-dialog{display:none!important}}
