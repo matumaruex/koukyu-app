@@ -32,6 +32,14 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
    assert.deepEqual(h.get('data.savedTables'),archives);assert.equal(h.confirmations.length,0);
   }
  }
+ const interrupted=harness(raw,{response:async req=>req.resume?{status:'INVALID_INPUT'}:result(3)});
+ await interrupted.ctx.generate();
+ assert.equal(interrupted.calls.length,2);
+ const retained=interrupted.get('schedule().meta');
+ assert.equal(retained.workflow.rounds[1].status,'INVALID_INPUT');
+ assert(retained.workflow.rounds[1].seconds<1);
+ assert(retained.seconds<61);
+ assert(interrupted.get('state.error').includes('完了できなかった'));
  // 良くなり続ける場合も各8分で止め、「さらに改善する」を残す。
  const capped=harness(raw,{response:async()=>result(3)});await capped.ctx.generate();
  assert.equal(capped.calls.length,16);assert.equal(capped.calls.reduce((t,c)=>t+c.seconds,0),960);

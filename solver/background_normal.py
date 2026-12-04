@@ -1,5 +1,8 @@
 """通常作成を端末から切り離して進めるための検証用ロジック。"""
 
+from time import monotonic
+
+
 def allocation_rank(m):
     ot = m.get('overtimeTotal') or 0
     balance = m.get('overtimeBalance') if m.get('overtimeBalance') is not None else (m.get('overtimeSpread') or 0)
@@ -62,14 +65,14 @@ def candidate(r):
 async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, progress=None, improvement=False, compare_initial=False):
     best = last = resume = None
     initial_rank = None
-    seconds = 0
+    seconds = spent = 0
     done = False
     bound = None
     rounds = []
-    while max_seconds - seconds > .1:
+    while max_seconds - spent > .1:
         if progress:
             await progress((resume or {}).get('stage', 'conditions'))
-        budget = min(base_seconds, max_seconds - seconds)
+        budget = min(base_seconds, max_seconds - spent)
         baseline = best.get('assignments') if best else initial
         req = {'input': input_data, 'seconds': budget, 'adaptive': False, 'qualityFirst': True,
                'seed': len(rounds) % 1000 + 1, 'allowStaffingShortfall': True,
@@ -80,13 +83,16 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
             req['improvementPass'] = True
         if compare_initial and not rounds:
             req['compareInitial'] = True
+        started = monotonic()
         r = await solve(req)
         if not rounds:
             initial_rank = r.get('initialRank')
         last = r
         elapsed = r.get('seconds')
         if not isinstance(elapsed, (float, int)) or isinstance(elapsed, bool) or elapsed < 0:
-            elapsed = budget
+            elapsed = monotonic() - started
+        reported = r.get('seconds')
+        spent += reported if type(reported) in (int, float) and reported > 0 else budget
         seconds += elapsed
         search = r.get('search') or {}
         rounds.append({'seconds': elapsed, 'status': r.get('status'), 'reason': search.get('reason'),
@@ -109,11 +115,11 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
             break
         if not (search.get('continueRecommended') is True or status == 'UNKNOWN'): break
         resume = search.get('resume') if improved or not best else None
-        if max_seconds - seconds <= .1:
+        if max_seconds - spent <= .1:
             rounds[-1]['timeLimitReached'] = True
     if best and bound is not None and isinstance(best.get('staffingShortfallTotal'), int):
         best = {**best, 'shortfallLowerBound': min(bound, best['staffingShortfallTotal'])}
-    return {**({'initialRank': initial_rank} if initial_rank is not None else {}), 'best': best, 'last': last, 'seconds': seconds, 'rounds': rounds, 'error': '計算を完了できませんでした。' if last and last.get('status') == 'WORKER_ERROR' else None, 'done': done, 'stale': False}
+    return {**({'initialRank': initial_rank} if initial_rank is not None else {}), 'best': best, 'last': last, 'seconds': seconds, 'rounds': rounds, 'error': '計算を完了できませんでした。' if last and (last.get('status') == 'WORKER_ERROR' or (best and last.get('status') in ('INVALID_INPUT', 'VALIDATION_FAILED'))) else None, 'done': done, 'stale': False}
 
 
 async def create_normal(input_data, initial, solve, progress=None):
