@@ -8,6 +8,7 @@ h.ctx.rows={s0:row(10,0),s1:row(2,8),s2:row(12,0),s3:row(0,0)};
 h.eval('schedule().assignments=clone(rows);schedule().workSignature=inputData().signature;render()');
 const roster=h.nodes.view.all('article').find(e=>e.id==='roster-result');
 const warning=roster.all('section').find(e=>e.className==='result-attention');
+assert(warning.text.includes('対象2人中0人が目安内'));
 assert(warning.text.includes('全体比率：A60％・B40％'));
 assert(warning.text.includes('一人目：A10回・B0回（全体比率での目安はA6回）　片側のみ'));
 assert(warning.text.includes('二人目：A2回・B8回'));
@@ -20,6 +21,13 @@ assert(h.nodes.view.text.includes('一人目：A10回・B0回'));
 h.ctx.rows={s0:row(2,1),s1:row(1,1),s2:row(6,0),s3:row(0,0)};
 h.eval('schedule().assignments=clone(rows)');
 assert.equal(h.eval('abRatioNotice()'),null);
+h.eval(`schedule().meta={status:'FEASIBLE',signature:inputData().signature,
+  search:{reason:'placement_unconfirmed',unconfirmedStages:['placement']},
+  workflow:{rounds:[{timeLimitReached:true}]}};render()`);
+const current=h.nodes.view.all('article').find(e=>e.id==='roster-result');
+assert(current.text.includes('対象2人中2人が目安内'));
+assert(current.text.includes('勤務の配置全体')&&current.text.includes('計算時間の上限'));
+assert(h.eval('monthTable(false,{landscape:true})').text.includes('対象2人中2人が目安内'));
 h.ctx.rows={s0:row(1,0),s1:row(0,0)};
 h.eval('schedule().assignments=clone(rows)');
 assert.equal(h.eval('abRatioNotice()'),null);
@@ -32,7 +40,7 @@ function notice(meta){
 }
 const candidate={status:'FEASIBLE',search:{reason:'placement_unconfirmed',unconfirmedStages:['overtime_fairness','placement']}};
 const capped=notice({...candidate,workflow:{rounds:[{reason:'conditions_unconfirmed',timeLimitReached:true}]}});
-assert(capped.includes('残業回数の配分、勤務の配置（A・B比率を含む）'));
+assert(capped.includes('残業回数の配分、勤務の配置全体'));
 assert(capped.includes('計算時間の上限'));
 assert(!capped.includes('希望・人数・夜勤'));
 const historical=notice({status:'DRAFT',search:{reason:'placement_unconfirmed'}});

@@ -24,18 +24,19 @@ IDLE_SECONDS = {'conditions': 90, 'overtime': 90, 'overtime_fairness': 30, 'plac
 class Progress(cp_model.CpSolverSolutionCallback):
     """この段階の評価値が良くなった時刻を記録する。元の表と同じ値は改善に数えない。"""
 
-    def __init__(self, expression, incumbent, idle_since):
+    def __init__(self, evaluate, incumbent, idle_since):
         super().__init__()
-        self.expression, self.best = expression, incumbent
+        self.evaluate, self.best = evaluate, incumbent
+        self.best_rows = None
         self.last_improvement = idle_since
         self.improvements = 0
         self.found = False
 
     def on_solution_callback(self):
         self.found = True
-        value = int(self.value(self.expression))
+        value, rows = self.evaluate(self)
         if self.best is None or value < self.best:
-            self.best = value
+            self.best, self.best_rows = value, rows
             self.last_improvement = time.monotonic()
             self.improvements += 1
 
@@ -49,7 +50,7 @@ def _major_ready(p, rows, priority_proven, overtime_proven, overtime_spread_prov
     return bool(priority_proven and overtime_proven and balanced and m['extraOffSpread'] == 0)
 
 
-def reconcile_proofs(result, p, before, rows):
+def reconcile_proofs(result, p, before, rows, *, placement_improved):
     """仕上げ後の表に適用できる探索の証明だけを残す。"""
     active = result['activeStages']
     proof_scope = result['proofScope']
@@ -66,7 +67,12 @@ def reconcile_proofs(result, p, before, rows):
     if invalid or scopes['placement'] != proof_scope('placement', before):
         result['lowerBound'] = None
     if invalid is None:
-        if pending in scopes and scopes[pending] != proof_scope(pending, before):
+        if placement_improved and info.get('reason') == 'stalled' and 'placement' in info['unconfirmedStages']:
+            info.update(done=False, continueRecommended=True, reason='placement_unconfirmed',
+                        resume={'stage': 'placement', 'idle': 0, 'proven': dict.fromkeys(proofs, True),
+                                'proofValues': dict(proofs)})
+        elif ((pending == 'placement' and placement_improved) or
+              (pending in scopes and pending != 'placement' and scopes[pending] != proof_scope(pending, before))):
             info['resume']['idle'] = 0
         return
 
@@ -186,8 +192,17 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         model.minimize(expression)
         hint_seconds = hints()
         solver = new_solver(max(0.000001, remaining()))
-        progress = Progress(expression, value_of(name, candidate) if candidate is not None else None,
-                            time.monotonic() - idle)
+        if name == 'placement' and rank_of is not None:
+            # 配置では採用順位で全候補を比較し、探索の最終解より良い途中の表も保持する。
+            def evaluate(solution):
+                rows = extract(solution)
+                return rank_of(rows), rows
+            incumbent = rank_of(candidate) if candidate is not None else None
+        else:
+            def evaluate(solution):
+                return int(solution.value(expression)), None
+            incumbent = value_of(name, candidate) if candidate is not None else None
+        progress = Progress(evaluate, incumbent, time.monotonic() - idle)
         stalled, finished = [], threading.Event()
 
         def watch():
@@ -207,7 +222,7 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
             finished.set()
             thread.join()
         if status in (cp_model.FEASIBLE, cp_model.OPTIMAL):
-            found = extract(solver)
+            found = progress.best_rows if progress.best_rows is not None else extract(solver)
             if candidate is None or found == candidate:
                 adopt = True
             else:
@@ -218,10 +233,14 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
                 candidate = found
                 actual_candidate = True
             check_proofs()
+        # 短い呼び出しでは監視スレッドの次の確認より早く探索が終わることもある。
+        idle_limit_reached = bool(stalled)
+        if name == 'placement' and rank_of is not None:
+            idle_limit_reached = candidate is not None and time.monotonic() - progress.last_improvement >= limits[name]
         stages.append({'stage': name, 'seconds': round(solver.wall_time, 3), 'status': solver.status_name(status),
-                       'improvements': progress.improvements, 'stalled': bool(stalled),
+                       'improvements': progress.improvements, 'stalled': idle_limit_reached,
                        'hintSeconds': round(hint_seconds, 3)})
-        return progress, bool(stalled)
+        return progress, idle_limit_reached
 
     for name in STAGES[STAGES.index(stage):]:
         expression = exprs[name]
@@ -257,6 +276,9 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
             if refined is not candidate and rank(refined) < rank(candidate):
                 candidate = refined
                 actual_candidate = True
+                if rank_of is not None:
+                    idle = 0
+                    last_quality_improvement = round(time.monotonic() - start, 3)
                 check_proofs()
         if name == 'placement' and placement_addend is not None:
             objective = objective + placement_addend()

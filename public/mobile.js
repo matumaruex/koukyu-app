@@ -327,8 +327,9 @@ const boundary=historyVerificationPanel(meta);if(boundary)panels.push(boundary);
 const exceptions=exceptionPanel(meta);if(exceptions)panels.push(exceptions);
 const night=nightPreferencePanel();if(night.children.length)panels.push(night);
 const completion=searchCompletionNotice(meta);if(completion)panels.push(completion);
-const ratios=abRatioNotice();if(ratios)panels.push(ratios);
+const ratios=monthlyAbRatios(),warning=abRatioNotice(ratios);if(warning)panels.push(warning);
 if(panels.length){const group=el('section',undefined,'result-attention');group.append(el('h3','確認すること','result-section-title'),...panels);container.append(group);}
+if(ratios.rows.length&&!warning)container.append(el('p',abRatioStatus(ratios),'small'));
 container.append(foldReport('回数と配分',allocationSummary()));
 }
 function renderWorkingRoster(view){
@@ -367,7 +368,8 @@ function monthlyAbRatios(){
   r.min=Math.floor(expected);r.max=Math.ceil(expected);
   r.oneSided=totalA>0&&totalB>0&&r.a+r.b>=2&&(!r.a||!r.b);
  }
- return {rows,percent:rows.length?Math.round(100*totalA/(totalA+totalB)):null};
+ const flagged=rows.filter(r=>r.oneSided||r.a<r.min||r.a>r.max);
+ return {rows,flagged,percent:rows.length?Math.round(100*totalA/(totalA+totalB)):null};
 }
 function abReference(percent){return `A・B両方できる人の全体比率：A${percent}％・B${100-percent}％`;}
 function abRowText(r){
@@ -383,12 +385,14 @@ function abRatioSummary(){
  }
  return box;
 }
-function abRatioNotice(){
- const {rows,percent}=monthlyAbRatios();
- const flagged=rows.filter(r=>r.oneSided||r.a<r.min||r.a>r.max);
+function abRatioStatus({rows,flagged}){
+ return `月間のA・B配分は対象${rows.length}人中${rows.length-flagged.length}人が目安内です。`;
+}
+function abRatioNotice(ratios=monthlyAbRatios()){
+ const {flagged,percent}=ratios;
  if(!flagged.length)return null;
  const box=resultReport('月間のA・B配分を確認してください','warning','配分に偏り');
- box.append(el('p',abReference(percent)+'。A残はこの集計に含みません。'));
+ box.append(el('p',abRatioStatus(ratios)+abReference(percent)+'。A残はこの集計に含みません。'));
  const list=el('ul');
  for(const r of flagged)list.append(el('li',abRowText(r)+(r.oneSided?'　片側のみ':'')));
  box.append(list,el('p','日勤が2回以上で片側だけの人、または全体比率を回数に換算した目安の範囲を外れた人を表示しています。勤務条件を満たしていても、この配分が最善かは個別には検証していません。','small'));
@@ -398,7 +402,7 @@ function searchCompletionNotice(meta){
  if(!meta||!['FEASIBLE','DRAFT','OPTIMAL'].includes(meta.status))return null;
  const rounds=meta.workflow?.rounds,last=Array.isArray(rounds)?rounds.at(-1):null;
  const record=meta.search||last,reason=record?.reason;
- const stages={conditions:'希望・人数・夜勤などの優先条件',overtime:'必要人数の超過と残業合計',overtime_fairness:'残業回数の配分',placement:'勤務の配置（A・B比率を含む）',rest:'連休なしの例外',rest_balance:'連休回数の差',night_remainder:'夜勤の端数配分',isolated_work:'公休に挟まれた出勤',rest_streak:'連続した公休',spacing:'残業の日付の間隔と集中'};
+ const stages={conditions:'希望・人数・夜勤などの優先条件',overtime:'必要人数の超過と残業合計',overtime_fairness:'残業回数の配分',placement:'勤務の配置全体（夜勤・残業・A・Bの組み合わせ）',rest:'連休なしの例外',rest_balance:'連休回数の差',night_remainder:'夜勤の端数配分',isolated_work:'公休に挟まれた出勤',rest_streak:'連続した公休',spacing:'残業の日付の間隔と集中'};
  const suffix='_unconfirmed',stage=typeof reason==='string'&&reason.endsWith(suffix)?reason.slice(0,-suffix.length):null;
  const pending=Array.isArray(record?.unconfirmedStages)?record.unconfirmedStages.filter(k=>Object.hasOwn(stages,k)):[];
  let text;
@@ -500,7 +504,11 @@ if(landscape){
  const exceptions=exceptionPanel(meta,{landscape:true});if(exceptions)notices.append(exceptions);
  const boundary=historyVerificationPanel(meta);if(boundary)notices.append(boundary);
 }
-if(!reportsShown){const completion=searchCompletionNotice(meta),ratios=abRatioNotice();if(completion)notices.append(completion);if(ratios)notices.append(ratios);}
+if(!reportsShown){
+ const completion=searchCompletionNotice(meta),ratios=monthlyAbRatios(),warning=abRatioNotice(ratios);
+ if(completion)notices.append(completion);
+ if(warning)notices.append(warning);else if(ratios.rows.length)wrap.append(el('p',abRatioStatus(ratios),'small'));
+}
 if(!reportsShown&&pref?.unmet?.length&&(ready()||meta?.status==='DRAFT')){const map=inputData().map;notices.append(el('p','夜勤後にできなかった希望休（休みは維持）：'+pref.unmet.map(e=>(activeStaff().find(st=>st.id===map[e.staff])?.name||'職員')+' '+dateLabel(e.day)).join('、'),'legend'));}
 if(notices.children.length){if(onNotices)onNotices(notices);else wrap.append(notices);}
 wrap.append(sc);
