@@ -35,7 +35,7 @@ const visible=e=>e.className==='print-only'?'':e.textContent+e.children.map(c=>t
  assert(printed.children.indexOf(part(printed,'month-notices'))<printed.children.indexOf(part(printed,'scroll')));
  assert(!part(printed,'month-guide'));assert(!printed.text.includes('記号・ルールの説明'));assert(!printed.all('details').some(d=>cls(d,'report-fold')));assert(printed.all('div').some(d=>cls(d,'consecutive-rest-summary')));
  const before=h.get('data'),signature=h.get('inputData().signature');heading.all('button')[0].click();assert(h.nodes.dialog.open);
- const viewer=h.nodes['dialog-body'];assert(!viewer.all('button').some(b=>b.text==='横画面で見る'));assert(!viewer.text.includes('表のマスを押すと'));
+ const viewer=h.nodes['dialog-body'];assert(!viewer.all('button').some(b=>b.text==='横画面で見る'));assert(viewer.text.includes('表のマスを押すと'));
  const viewed=viewer.all('div').find(e=>cls(e,'month-wrap'));assert(!part(viewed,'month-notices'));assert(part(viewed,'scroll'));const notice=viewer.all('section').find(e=>cls(e,'landscape-notice-panel'));assert(notice&&notice.hidden);assert(notice.text.includes('夜勤後にできなかった希望休'));assert(viewer.children[0].all('button').some(b=>b.text==='注意3件'));
  await h.click('閉じる');assert.deepEqual(h.get('data'),before);assert.equal(h.get('inputData().signature'),signature);assert.equal(h.calls.length,0);
 
