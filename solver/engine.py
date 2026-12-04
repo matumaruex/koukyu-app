@@ -1205,7 +1205,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             result.pop('previousKept', None)
             result.pop('explanation', None)
         if quality_result is not None:
-            reconcile_proofs(quality_result, p, before_polish, assignments)
+            reconcile_proofs(quality_result, p, before_polish, assignments,
+                             placement_improved=rank_of(assignments) < rank_of(before_polish))
             if quality_result['info'].get('resume') is not None:
                 quality_result['info']['resume'].update(resume_fields)
             priority_proven, priority_value = quality_result['priorityProven'], quality_result['priorityValue']

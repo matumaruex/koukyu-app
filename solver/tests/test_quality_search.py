@@ -9,7 +9,7 @@ from solver.input_data import normalize
 from solver.night_distribution import POLICY as WINDOW_NIGHT_POLICY
 from solver.service import dispatch
 from solver.validator import validate
-from solver.quality_search import STAGES, search
+from solver.quality_search import STAGES, reconcile_proofs, search
 from solver.service import check_resume
 from solver.tests.test_night_distribution import gap_swap_fixture
 from solver.tests.test_night_fairness import six_staff, equal_shortfall_fixture
@@ -83,7 +83,8 @@ class CandidateProofTests(unittest.TestCase):
     """実CP-SATの小さい候補集合で、採用表と証明の取り違えを再現する。"""
 
     def run_case(self, *, rows=None, stage='overtime', seconds=2, proven=None,
-                 proof_values=None, prefer_first_overtime=True, disable_bounds=False):
+                 proof_values=None, prefer_first_overtime=True, disable_bounds=False,
+                 placement_choices=None, rank_of=None, idle=0):
         rows = rows or [(0, 1, 2, 3), (1, 2, 2, 0), (2, 2, 3, 3)]
         model = cp_model.CpModel()
         choice = model.new_int_var(0, 2, 'choice')
@@ -114,6 +115,15 @@ class CandidateProofTests(unittest.TestCase):
 
         class TieSolver(cp_model.CpSolver):
             def solve(self, working, *args, **kwargs):
+                if placement_choices and args:
+                    # 同じモデルの実行可能解を順に通知し、最後に目的値が最小の解を返す。
+                    for selected in placement_choices:
+                        fixed = working.clone()
+                        fixed.add(choice == selected)
+                        status = super().solve(fixed, *args, **kwargs)
+                        if status != cp_model.OPTIMAL:
+                            raise AssertionError('テスト用の配置候補を解けませんでした')
+                    return status
                 if (prefer_first_overtime and list(working.proto.objective.vars) == [overtime.index]
                         and list(working.proto.objective.coeffs) == [1]):
                     # 合計最少の同点候補から上位条件の良い候補を返す、合法な探索経路。
@@ -127,7 +137,7 @@ class CandidateProofTests(unittest.TestCase):
             solver.parameters.num_search_workers = 1
             return solver
 
-        resume = dict(stage=stage, idle=0, proven=proven or {})
+        resume = dict(stage=stage, idle=idle, proven=proven or {})
         if proof_values is not None:
             resume['proofValues'] = proof_values
         real_add = cp_model.CpModel.add
@@ -139,7 +149,7 @@ class CandidateProofTests(unittest.TestCase):
                             new_solver=new_solver,
                             extract=lambda solver: {'s': {'1': shifts[solver.value(choice)]}},
                             priority_of=lambda a: values[a['s']['1']][0],
-                            initial_assignments={'s': {'1': 'night'}}, resume=resume)
+                            initial_assignments={'s': {'1': 'night'}}, resume=resume, rank_of=rank_of)
         return result, balance
 
     def test_later_stage_uses_latest_improved_priority_not_old_upper_bound(self):
@@ -160,6 +170,44 @@ class CandidateProofTests(unittest.TestCase):
         self.assertFalse(result['overtimeSpreadProven'])
         self.assertTrue(result['info']['continueRecommended'])
         self.assertEqual(result['info']['resume']['stage'], 'overtime_fairness')
+
+    def test_placement_keeps_accepted_intermediate_even_when_final_objective_is_lower(self):
+        ranks = {'early': 0, 'night': 1, 'late': 2}
+        result, _ = self.run_case(stage='placement', rows=[(0, 1, 2, 2), (1, 1, 2, 0), (2, 1, 2, 3)],
+                                  placement_choices=[0, 1], rank_of=lambda a: ranks[a['s']['1']])
+        self.assertEqual(result['candidate']['s']['1'], 'early')
+        self.assertEqual(result['info']['stages'][0]['improvements'], 1)
+        self.assertIn('placement', result['info']['unconfirmedStages'])
+        self.assertIsNotNone(result['info']['lastQualityImprovementSeconds'])
+
+    def test_worse_and_tied_placement_keep_accumulated_idle_and_incumbent(self):
+        ranks = {'early': 2, 'night': 1, 'late': 1}
+        result, _ = self.run_case(stage='placement', rows=[(0, 1, 2, 2), (1, 1, 2, 0), (2, 1, 2, 3)],
+                                  placement_choices=[0, 1], rank_of=lambda a: ranks[a['s']['1']], idle=60)
+        self.assertEqual(result['candidate']['s']['1'], 'night')
+        stage = result['info']['stages'][0]
+        self.assertTrue(stage['stalled'])
+        self.assertEqual(stage['improvements'], 0)
+        self.assertIsNone(result['info']['lastQualityImprovementSeconds'])
+        self.assertIn('placement', result['info']['unconfirmedStages'])
+
+    def test_accepted_polish_can_restart_a_stalled_placement_with_an_equal_objective(self):
+        for reason in ('stalled', 'placement_unconfirmed'):
+            for improved in (False, True):
+                with self.subTest(reason=reason, improved=improved):
+                    pending = reason == 'placement_unconfirmed'
+                    info = {'reason': reason, 'done': not pending, 'continueRecommended': pending,
+                            'unconfirmedStages': ['placement'],
+                            'resume': {'stage': 'placement', 'idle': 42} if pending else None}
+                    result = {'activeStages': ('overtime', 'placement'), 'proofValues': {'overtime': [0, 1]},
+                              'proofScope': lambda stage, rows: [0, 1] if stage == 'overtime' else [0, 1, 0, 4],
+                              'info': info}
+                    reconcile_proofs(result, {}, {}, {}, placement_improved=improved)
+                    self.assertEqual(info['continueRecommended'], pending or improved)
+                    if pending or improved:
+                        self.assertEqual(info['resume']['idle'], 0 if improved else 42)
+                    if improved and not pending:
+                        self.assertEqual(info['resume']['proofValues'], result['proofValues'])
 
     def test_old_proofs_without_values_are_not_reused(self):
         result, _ = self.run_case(stage='placement', seconds=.000001,
