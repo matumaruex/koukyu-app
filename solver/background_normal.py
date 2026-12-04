@@ -8,6 +8,8 @@ def allocation_rank(m):
     values.append(-(m.get('commonExtraDaysOff') or 0))
     if 'overtimeSpacingProfile' in m:
         values.append(m.get('extraOffSpread') or 0)
+        if 'fourOvertimePairs' in m:
+            values.append(m['fourOvertimePairs'])
         if 'overtimeCrowding' in m:
             values.extend([m['overtimeSpanDeficit'], m['overtimeCrowding']])
         values.extend(m['overtimeSpacingProfile'])
@@ -27,7 +29,8 @@ def allocation_rank(m):
 
 def rank(r):
     m = r.get('allocation') or {}
-    return [r.get('restExceptionCount') or 0, r.get('exceptionCount') or 0,
+    hard_gaps = [r.get('overtimeGapViolations', 0)] if 'fourOvertimePairs' in m else []
+    return [*hard_gaps, r.get('restExceptionCount') or 0, r.get('exceptionCount') or 0,
             r.get('nightRemainderExceptions') or 0, r.get('restBalanceExceptions') or 0,
             r.get('isolatedWorkExceptions') or 0, r.get('restStreakExceptions') or 0,
             r.get('staffingShortfallTotal') or 0, r.get('nightShortfallTotal') or 0,

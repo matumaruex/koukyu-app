@@ -31,6 +31,22 @@ def rest_exception_count(errors):
     return sum(e.get('count', 1) for e in errors if e['code'] == 'no_consecutive_rest')
 
 
+def fixed_gap_conflicts(p, planned):
+    conflicts = []
+    for sid, count in planned.items():
+        fixed = {i - 6 for i, shift in enumerate(p['history'][sid]) if shift == 'overtime'}
+        for field in ('locked', 'shiftRequests'):
+            fixed.update(day for day, shift in p[field].get(sid, {}).items() if shift == 'overtime')
+        for day in sorted(d for d in fixed if d > 0 and d - 2 in fixed):
+            days = [day - 2, day]
+            if day - 4 in fixed:
+                days.insert(0, day - 4)
+            elif count > 3:
+                continue
+            conflicts.append({'staff': sid, 'count': count, 'days': days})
+    return conflicts
+
+
 def validate(raw, assignments):
     p = normalize(raw)
     errors = []
@@ -65,6 +81,9 @@ def validate(raw, assignments):
         values = rows[sid]
         hist = p['history'][sid]
         all_days = hist + values
+        planned = p.get('plannedOvertime', {}).get(sid)
+        if planned is not None and values.count('overtime') != planned:
+            fail('overtime_count', sid, detail=f'配置用の残業配分は{planned}回です。')
         night_type = st['nightShiftType']
         limit = st['maxConsecutive'] or 3
         run = 0
@@ -101,6 +120,11 @@ def validate(raw, assignments):
                     fail('overtime_eligibility', sid, day)
                 if shift == 'overtime' and all_days[i - 1] == 'overtime':
                     fail('adjacent_overtime', sid, day)
+                if p['overtimeGapTiers'] and shift == all_days[i-2] == 'overtime':
+                    if all_days[i-4] == 'overtime':
+                        fail('overtime_gap_triple', sid, day, '中1日の残業が3回続いています。')
+                    elif values.count('overtime') <= 3:
+                        fail('overtime_gap_pair', sid, day, '月3回以下の残業が中1日です。')
                 if day in p['requests'].get(sid, []) and shift != 'off':
                     fail('request', sid, day)
                 requested = p['shiftRequests'].get(sid, {}).get(day)

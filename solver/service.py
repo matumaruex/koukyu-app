@@ -1,7 +1,8 @@
 """ローカル・公開環境で同じ入力検査を通す。個人名や表をログに記録しない。"""
-from .engine import solve
+import time
+from .engine import SEARCH_WORKERS, solve
 from .input_data import OVERTIME_MONTHLY_LIMIT, normalize
-from .validator import validate
+from .validator import fixed_gap_conflicts, validate
 from .night_preferences import report
 from .night_distribution import report as distribution_report
 from .quality_search import STAGES
@@ -78,17 +79,65 @@ def dispatch(payload, *, _deadline=None):
         rule['resume'] = resume
     if _deadline is not None:
         rule['_deadline'] = _deadline
-    result = solve(raw, seconds=seconds, seed=seed, initial_assignments=payload.get('initialAssignments'), allow_staffing_shortfall=allow_shortfall, allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions, **rule)
+    initial = payload.get('initialAssignments')
+    planned = None
+    started = time.monotonic()
+    if p['overtimeGapTiers']:
+        deadline = min(_deadline or float('inf'), started + seconds)
+        rule['_workers'] = SEARCH_WORKERS if _deadline is None else 4
+        eligible = [st for st in p['staff'] if st['type'] != 'part' and st['canOvertime']]
+        planned = (resume or {}).get('plannedOvertime')
+        if planned is None:
+            rule.pop('resume', None)
+        if planned is not None and set(planned) != {st['id'] for st in eligible}:
+            return {'status': 'INVALID_INPUT', 'errors': ['途中再開する残業配分が職員と一致しません。']}
+        if planned is None:
+            baseline = initial
+            if baseline is None and any(st.get('overtimeExact') is None for st in eligible):
+                # 間隔条件を入れる前の配分を採用する。ここで得た勤務・証明はそのまま公開しない。
+                allocation = solve(dict(raw, overtimeGapTiers=False), seconds=seconds / 2, seed=seed,
+                                   quality_first=True, allow_staffing_shortfall=allow_shortfall,
+                                   allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions,
+                                   _deadline=min(deadline, started + seconds / 2), _workers=rule['_workers'])
+                baseline = allocation.get('assignments')
+                if baseline is None:
+                    return allocation
+            if baseline is not None and any(e['code'] == 'structure' for e in validate(raw, baseline)):
+                return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表の形式を確認してください。']}
+            planned = {st['id']: st['overtimeExact'] if st.get('overtimeExact') is not None else
+                       list(baseline[st['id']].values()).count('overtime') for st in eligible}
+            initial = baseline
+        raw = dict(raw, plannedOvertime=planned)
+        if initial is not None and any(e['code'].startswith('overtime_gap_') or e['code'] == 'overtime_count'
+                                       for e in validate(raw, initial)):
+            initial = None
+        seconds = max(.000001, deadline - time.monotonic())
+        _deadline = deadline
+        rule['_deadline'] = deadline
+        if not quality_first and adaptive:
+            rule.update(min_seconds=min(ADAPTIVE_MIN_SECONDS, seconds), after_first=min(ADAPTIVE_AFTER_FIRST, seconds))
+    result = solve(raw, seconds=seconds, seed=seed, initial_assignments=initial, allow_staffing_shortfall=allow_shortfall, allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions, **rule)
     if rule.get('improvement_pass') and payload.get('compareInitial') is True and payload.get('initialAssignments') and result.get('status') != 'INVALID_INPUT':
         rows = payload['initialAssignments']
         result['initialRank'] = initial_rank(raw, p, rows)
-    if result.get('status') == 'INFEASIBLE' and allow_shortfall:
+    if result.get('status') == 'INFEASIBLE' and planned is not None:
+        result['fixedGapConflicts'] = fixed_gap_conflicts(p, planned)
+    if result.get('status') == 'INFEASIBLE' and allow_shortfall and not result.get('fixedGapConflicts'):
         # 作れないときだけ、どの希望・固定を外せば作れるか、夜勤を埋められない日はどこかを調べる。
-        import time
         diagnostic_seconds = min(DIAGNOSIS_SECONDS, seconds, max(0, _deadline - time.monotonic()) if _deadline is not None else DIAGNOSIS_SECONDS)
         if diagnostic_seconds > .01:
             result['diagnosis'] = solve(raw, seconds=diagnostic_seconds, seed=seed, allow_staffing_shortfall=True,
                                         allow_rule_exceptions=allow_exceptions, relax_wishes=True, _deadline=_deadline)
+    if planned is not None:
+        if result.get('allocation'):
+            result['allocation']['fixedOvertimeDistribution'] = True
+        result['seconds'] = round(time.monotonic() - started, 3)
+        continuation = (result.get('search') or {}).get('resume')
+        if continuation is not None:
+            continuation['plannedOvertime'] = planned
+        elif result['status'] == 'UNKNOWN':
+            result['search'] = dict(result.get('search') or {}, continueRecommended=True,
+                                    resume={'stage': 'conditions', 'plannedOvertime': planned})
     return result
 
 
@@ -102,7 +151,7 @@ def initial_rank(raw, p, rows):
 def check_resume(value, quality_first):
     if value is None:
         return None
-    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'optimizationPolicy', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution', 'overtimeSpacing', 'noThreeEarlyStaff', 'exactOvertime'}:
+    if not quality_first or not isinstance(value, dict) or set(value) - {'stage', 'idle', 'proven', 'proofValues', 'preservedCommonExtraDaysOff', 'optimizationPolicy', 'restBalancePolicy', 'nightDistributionPolicy', 'overtimeDistributionPolicy', 'nightConsecutivePolicy', 'historyPolicy', 'isolatedWorkPolicy', 'restStreakPolicy', 'staffingTargetFirst', 'abDistribution', 'overtimeSpacing', 'noThreeEarlyStaff', 'exactOvertime', 'plannedOvertime'}:
         raise ValueError('resume の形式を確認してください。')
     if value.get('stage') not in STAGES:
         raise ValueError('resume.stage を確認してください。')
@@ -118,6 +167,10 @@ def check_resume(value, quality_first):
                    or any(v is not None and (type(v) is not int or v < 0) for v in values)
                    for name, values in proof_values.items())):
         raise ValueError('resume.proofValues を確認してください。')
+    planned = value.get('plannedOvertime', {})
+    if not isinstance(planned, dict) or any(not isinstance(sid, str) or type(n) is not int or not 0 <= n <= 6
+                                            for sid, n in planned.items()):
+        raise ValueError('途中再開する残業配分を確認してください。')
     exact = value.get('exactOvertime', {})
     if not isinstance(exact, dict) or any(not isinstance(sid, str) or not sid or type(n) is not int
                                           or not 0 <= n <= OVERTIME_MONTHLY_LIMIT for sid, n in exact.items()):
@@ -161,6 +214,7 @@ def check_resume(value, quality_first):
     return {'stage': value['stage'], 'idle': float(idle), 'proven': dict(proven),
             'proofValues': {name: list(values) for name, values in proof_values.items()},
             **({'overtimeSpacing': True} if value.get('overtimeSpacing') else {}),
+            **({'plannedOvertime': dict(planned)} if 'plannedOvertime' in value else {}),
             **({'exactOvertime': dict(exact)} if exact else {}),
             **({'noThreeEarlyStaff': early_staff} if early_staff else {}),
             **({'abDistribution': True} if value.get('abDistribution') else {}),

@@ -8,13 +8,15 @@ function rank(r){const m=r.allocation||{};
  const spacing=[];
  if(m.overtimeSpacingProfile){
   spacing.push(m.extraOffSpread||0);
+  if(Number.isInteger(m.fourOvertimePairs))spacing.push(m.fourOvertimePairs);
   if(Number.isInteger(m.overtimeCrowding))spacing.push(m.overtimeSpanDeficit,m.overtimeCrowding);
   spacing.push(...m.overtimeSpacingProfile);
   if(Number.isInteger(m.overtimeEmptySections))spacing.push(m.overtimeEmptySections);
  }
  const distribution=m.overtimeSpacingProfile?[m.overtimeEmptyThirds,m.overtimeDistributionPenalty||0,m.overtimeShortGaps].filter(Number.isInteger):[];
  const allocationOrder=m.staffingTargetFirst?[surplus,ot,balance]:[ot,balance,surplus];
- return [r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
+ const hardGaps=Number.isInteger(m.fourOvertimePairs)?[r.overtimeGapViolations||0]:[];
+ return [...hardGaps,r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
 function compareRanks(x,y){for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
 function compare(a,b){const quality=compareRanks(rank(a),rank(b));if(quality)return quality;
  // 同じ品質なら、既に確認できた最少証明を時間切れの応答で失わない。

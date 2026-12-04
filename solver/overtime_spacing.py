@@ -17,6 +17,22 @@ def burden(dates):
     return pairs + triples
 
 
+def gap_terms(model, history, flags, count, require):
+    """前期の末尾4日をつなぎ、今期に終わる中1日の組だけを数える。"""
+    extended = [int(s == 'overtime') for s in history[-4:]] + list(flags)
+    close_pairs = []
+    for i in range(4, len(extended)):
+        pair = extended[i] + extended[i - 2]
+        require(pair + extended[i - 4] <= 2, 'chain', '中1日の残業3連続は禁止')
+        if count <= 3:
+            require(pair <= 1, 'gap', '月3回以下の残業は中2日以上')
+        else:
+            close = model.new_bool_var('')
+            model.add_max_equality(close, [0, pair - 1])
+            close_pairs.append(close)
+    return close_pairs
+
+
 def profile(p, rows):
     values = []
     for st in p['staff']:
@@ -247,6 +263,7 @@ def polish(p, rows, seconds):
     daily, choices = defaultdict(list), {}
     changes, severity, rolling = [], [], []
     old_rolling = 0
+    four_pairs, old_four = [], 0
     spans, crowding, empty_sections, offset_sections = [], [], [], []
     old_span, old_crowding, old_empty, old_offset = low_count_totals(p, rows)
     # 負担が t 件以上の人数を桁ごとに格納する。上位の1人を下位の合計で逆転できない。
@@ -289,6 +306,13 @@ def polish(p, rows, seconds):
         for terms in monthly.values():
             model.add(sum(terms) == 0)
         _cycle_limits(model, p, sid, row, flags)
+        if p.get('overtimeGapTiers'):
+            history = p['history'][sid]
+            pairs = gap_terms(model, history, flags, counts['overtime'], lambda expr, *_: model.add(expr))
+            if counts['overtime'] == 4:
+                four_pairs.extend(pairs)
+                shifts = history[-4:] + row
+                old_four += sum(shifts[i] == shifts[i-2] == 'overtime' for i in range(4, len(shifts)))
         score = _burden_expr(model, flags, maximum)
         for level in range(maximum):
             above = model.new_bool_var('')
@@ -310,7 +334,7 @@ def polish(p, rows, seconds):
                     model.add_max_equality(excess, [0, sum(flags[start:start + length]) - cap])
                     rolling.append(excess)
                     old_rolling += max(0, row[start:start + length].count('overtime') - cap)
-    if not changes or not (original_score or old_span or old_crowding or old_empty or old_offset or old_rolling):
+    if not changes or not (old_four or original_score or old_span or old_crowding or old_empty or old_offset or old_rolling):
         return rows
     for terms in daily.values():
         model.add(sum(terms) == 0)
@@ -318,13 +342,15 @@ def polish(p, rows, seconds):
     severity, rolling = sum(severity), sum(rolling)
     worst_span = model.new_int_var(0, p['days'], '')
     model.add_max_equality(worst_span, [0, *spans])
-    best, best_key = rows, (old_span, old_crowding, original_score, old_empty, old_offset, old_rolling, 0)
+    best, best_key = rows, (old_four, old_span, old_crowding, original_score, old_empty, old_offset, old_rolling, 0)
     # 目的を分けて、40人でも重みを掛け合わせた整数が大きくなり過ぎないようにする。
     unit = _crowding_bound(p) + 1
     concentration = worst_span * unit + sum(crowding)
     detail = sum(empty_sections) * (3 * len(offset_sections) + 1) + sum(offset_sections)
     detail = (detail * (rolling_bound + 1) + rolling) * (len(changes) + 1) + sum(changes)
     stages = []
+    if old_four:
+        stages.append(('four_pairs', sum(four_pairs)))
     if spans and (old_span or old_crowding):
         stages.append(('concentration', concentration))
     if original_score:
@@ -334,15 +360,17 @@ def polish(p, rows, seconds):
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
-        model.add(severity <= best_key[2])
-        model.add(concentration <= best_key[0] * unit + best_key[1])
+        model.add(sum(four_pairs) <= best_key[0])
+        if stage != 'four_pairs':
+            model.add(severity <= best_key[3])
+            model.add(concentration <= best_key[1] * unit + best_key[2])
         model.minimize(objective)
         solver = cp_model.CpSolver()
         solver.parameters.num_search_workers = 1
         solver.parameters.max_time_in_seconds = remaining * (1 if stage == 'detail' else 0.6)
         if solver.solve(model) not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             continue
-        key = (solver.value(worst_span), solver.value(sum(crowding)), solver.value(severity), solver.value(sum(empty_sections)),
+        key = (solver.value(sum(four_pairs)), solver.value(worst_span), solver.value(sum(crowding)), solver.value(severity), solver.value(sum(empty_sections)),
                solver.value(sum(offset_sections)), solver.value(rolling), solver.value(sum(changes)))
         if key < best_key:
             best_key = key
