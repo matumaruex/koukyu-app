@@ -20,6 +20,15 @@ function response(p){return {status:'FEASIBLE',seconds:.1,boundaryComplete:true,
  allocation:{overtimeTotal:0},overtimeFairness:{minimumSpreadProven:true},
  autoDone:true,autoReason:'quality_preserved',search:{done:true}};}
 (async()=>{
+ const editor=harness(null,{current:raw,response:async()=>({status:'VALID',boundaryComplete:true})});table(editor);
+ editor.eval('data.staff[0].overtimeExact=2;save(true);render()');
+ assert(editor.nodes.view.all('button').some(b=>b.text==='この表を現在の条件で編集'));
+ await editor.ctx.resumeRosterEditing();
+ assert.deepEqual(editor.get('schedule().assignments'),rows);
+ assert.equal(editor.get('workChanged()'),false);
+ assert.equal(editor.calls.at(-1).input.staff[0].overtimeExact,2);
+ assert(reopen(editor).nodes.view.all('td').some(td=>td.attributes.role==='button'));
+
  for(const mode of ['normal']){
   const h=harness(null,{current:raw});table(h,mode);
   const original=h.get('schedule().workSnapshot'),sig=h.get('inputData().signature');
