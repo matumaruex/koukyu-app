@@ -587,8 +587,8 @@ const counts=Array.from({length:n},(_,i)=>countsAt(i+1));
 // 人数欄も勤務の日付にそろえ、右端の個人集計の下は空欄にする。
 function countRow(label,cls='count-row'){const row=el('tr',undefined,cls),name=el('th','','name');name.setAttribute('aria-label',label+'の人数');row.append(name);return row;}
 function appendCountRow(row){const blank=el('td','','total');blank.colSpan=summaryColumns.length;blank.setAttribute('aria-hidden','true');row.append(blank);table.append(row);}
-['朝7:00','昼10:00','夕17:45'].forEach((label,i)=>{const row=countRow(label,i?'count-row':'count-row first');for(let d=1;d<=n;d++){const c=counts[d-1][i],need=effectiveNeedsAt(d)[i],normal=needsAt(d)[i],td=weekendCell(el('td',`${c}/${need}`,c<need?'short':c<normal?'relaxed':''),d);td.setAttribute('aria-label',`${dateLabel(d)} ${label}：実際${c}人、必要${need}人`);row.append(td);}appendCountRow(row);});
-const nightRow=countRow('夜勤');for(let d=1;d<=n;d++){const count=activeStaff().filter(st=>schedule().assignments[st.id]?.[d]==='night').length,cell=weekendCell(el('td',`${count}/1`,count!==1?'short':''),d);cell.setAttribute('aria-label',`${dateLabel(d)} 夜勤：実際${count}人、必要1人${count===0?'、未配置':''}`);nightRow.append(cell);}appendCountRow(nightRow);sc.append(table);
+['朝7:00','昼10:00','夕17:45'].forEach((label,i)=>{const row=countRow(label,i?'count-row':'count-row first');for(let d=1;d<=n;d++){const c=counts[d-1][i],need=effectiveNeedsAt(d)[i],normal=needsAt(d)[i],td=weekendCell(el('td',String(c),c<need?'short':c<normal?'relaxed':''),d);td.setAttribute('aria-label',`${dateLabel(d)} ${label}：${c}人${c<need?'（人数不足）':c<normal?'（日曜の人数緩和）':''}`);row.append(td);}appendCountRow(row);});
+const nightRow=countRow('夜勤');for(let d=1;d<=n;d++){const count=activeStaff().filter(st=>schedule().assignments[st.id]?.[d]==='night').length,cell=weekendCell(el('td',String(count),count!==1?'short':''),d);cell.setAttribute('aria-label',`${dateLabel(d)} 夜勤：${count}人${count===0?'、未配置':count>1?'（人数超過）':''}`);nightRow.append(cell);}appendCountRow(nightRow);sc.append(table);
 // 詳細な報告がない横表示・印刷にも、希望休の配置の注意を残す。
 const pref=meta?.nightRestPreferences,notices=el('div',undefined,'month-notices');
 if(landscape){
