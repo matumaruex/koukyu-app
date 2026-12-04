@@ -15,6 +15,7 @@ from . import ab_distribution, night_distribution, overtime_spacing
 from .background_normal import allocation_rank
 from .allocation import covers, metrics, weights, quality_value, minor_unit, optimization_policy, overtime_scales
 from .night_preferences import report as preference_report
+from . import period_balance
 from .night_distribution import build as distribution_build, report as distribution_report
 from .overtime_distribution import build as overtime_distribution_build, report as overtime_distribution_report, POLICY as OVERTIME_DISTRIBUTION_POLICY, WEIGHT as OVERTIME_DISTRIBUTION_WEIGHT
 from .quality_search import search as quality_search, reconcile_proofs
@@ -225,6 +226,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         overtime_policy = (overtime_policy or 'spacing') + '+gaps-2'
     if p['overtimeGapTiers']:
         overtime_policy = (overtime_policy or 'spacing') + '+tiers-1'
+    if p.get('periodBalance'):
+        overtime_policy = (overtime_policy or 'spacing') + '+periods-1'
     if resume is not None and resume.get('overtimeDistributionPolicy') != overtime_policy:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
@@ -605,6 +608,13 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     placement_costs = []
     # 配置の仕上げだけで評価する。集中が残っても必須違反にはしない。
     if not relax_wishes and (optimize or allow_staffing_shortfall):
+        if p.get('periodBalance'):
+            def period_cost():
+                return period_balance.build(model, n, x, {'night': night_total_by_sid, 'overtime': overtime_total_by_sid})
+            if quality_first:
+                placement_costs.append(period_cost)
+            else:
+                quality.append(period_cost())
         def night_cost():
             return distribution_build(model, p, x, night_total_by_sid)
 

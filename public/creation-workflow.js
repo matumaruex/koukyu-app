@@ -9,6 +9,7 @@ function rank(r){const m=r.allocation||{};
  if(m.overtimeSpacingProfile){
   spacing.push(m.extraOffSpread||0);
   if(Number.isInteger(m.fourOvertimePairs))spacing.push(m.fourOvertimePairs);
+  if(Number.isInteger(m.periodBalancePenalty))spacing.push(m.periodBalancePenalty);
   if(Number.isInteger(m.overtimeCrowding))spacing.push(m.overtimeSpanDeficit,m.overtimeCrowding);
   spacing.push(...m.overtimeSpacingProfile);
   if(Number.isInteger(m.overtimeEmptySections))spacing.push(m.overtimeEmptySections);

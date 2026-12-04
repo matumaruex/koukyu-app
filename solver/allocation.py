@@ -1,4 +1,5 @@
 """月全体の残業・配置を評価する。完成表の独立検査とは別の計算。"""
+from . import period_balance
 from .input_data import overtime_profile
 from .overtime_preference import offsets, score_bounds, ideal_balance as ideal_balance_fn, active
 from .night_distribution import bound as distribution_bound, report as distribution_report, WEIGHT as DISTRIBUTION_WEIGHT
@@ -63,6 +64,8 @@ def minor_unit(p):
     n, k = p['days'], len(p['staff'])
     # 追加公休の差1日を、夜勤・残業の分散やA/B比率など細部の改善で逆転しない。
     overtime_bound = 6 * k * OVERTIME_DISTRIBUTION_WEIGHT if p.get('overtimeSpacing') else overtime_distribution_bound(p)
+    if p.get('periodBalance'):
+        overtime_bound += 2 * (n + 6 * k) * period_balance.WEIGHT
     return (6 * k if p.get('overtimeGapTiers') else 0) + 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_bound
 
 
@@ -179,6 +182,9 @@ def metrics(p, assignments):
             if count == 4:
                 four += pairs
         spacing['fourOvertimePairs'] = four
+    if p.get('periodBalance'):
+        spacing['periodBalancePenalty'] = period_balance.penalty(p, assignments)
+        minor += period_balance.WEIGHT * spacing['periodBalancePenalty']
     return {'overtimeTotal': sum(ot.values()), 'overtimeByStaff': ot,
             'overtimeSpread': ot_range, 'overtimeBalance': ot_balance,
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,

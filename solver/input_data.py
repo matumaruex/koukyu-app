@@ -68,6 +68,8 @@ def normalize(raw):
         raise ValueError('maxExtraOffSpread must be an integer from 0 to period length.')
     p['start'] = date(year, month, 16)
     # 通常画面では週上限を使わない。項目がない旧入力は当時の判定を維持する。
+    if type(p.get('periodBalance', False)) is not bool:
+        raise ValueError('月内の配分設定を確認してください。')
     p.setdefault('overtimeGapTiers', False)
     if type(p['overtimeGapTiers']) is not bool:
         raise ValueError('残業間隔の設定を確認してください。')
