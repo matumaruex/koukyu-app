@@ -63,7 +63,7 @@ def minor_unit(p):
     n, k = p['days'], len(p['staff'])
     # 追加公休の差1日を、夜勤・残業の分散やA/B比率など細部の改善で逆転しない。
     overtime_bound = 6 * k * OVERTIME_DISTRIBUTION_WEIGHT if p.get('overtimeSpacing') else overtime_distribution_bound(p)
-    return 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_bound
+    return (6 * k if p.get('overtimeGapTiers') else 0) + 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_bound
 
 
 def early_percent(early, days):
@@ -170,6 +170,15 @@ def metrics(p, assignments):
         minor += OVERTIME_DISTRIBUTION_WEIGHT * (empty + offset)
         spacing = {'overtimeSpacingProfile': spacing_profile(p, assignments),
                    'overtimeSpanDeficit': span, 'overtimeCrowding': crowding, 'overtimeEmptySections': empty, 'overtimeOffsetExcess': offset}
+    if p.get('overtimeGapTiers'):
+        four = 0
+        for sid, count in ot.items():
+            shifts = p['history'][sid] + [assignments[sid][str(d)] for d in range(1, n + 1)]
+            pairs = sum(shifts[i] == shifts[i-2] == 'overtime' for i in range(7, len(shifts)))
+            minor += pairs
+            if count == 4:
+                four += pairs
+        spacing['fourOvertimePairs'] = four
     return {'overtimeTotal': sum(ot.values()), 'overtimeByStaff': ot,
             'overtimeSpread': ot_range, 'overtimeBalance': ot_balance,
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,

@@ -63,7 +63,7 @@ def _polish_nights(raw, p, rows, deadline, allow_staffing_shortfall, permitted_s
         return {(item['staff'], item['day']) for item in preferences['unmet']}
 
     def protected_scores(allocation):
-        keys = ('abDistributionPenalty', 'overtimeDistributionPenalty', 'overtimeSpanDeficit',
+        keys = ('fourOvertimePairs', 'abDistributionPenalty', 'overtimeDistributionPenalty', 'overtimeSpanDeficit',
                 'overtimeCrowding', 'overtimeEmptySections', 'overtimeOffsetExcess')
         return (allocation['abRatioBalance']['deviationTotal'],
                 *(allocation.get(key, 0) for key in keys),
@@ -179,7 +179,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -223,6 +223,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     overtime_policy = OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None
     if p['overtimeSpacing']:
         overtime_policy = (overtime_policy or 'spacing') + '+gaps-2'
+    if p['overtimeGapTiers']:
+        overtime_policy = (overtime_policy or 'spacing') + '+tiers-1'
     if resume is not None and resume.get('overtimeDistributionPolicy') != overtime_policy:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
@@ -553,6 +555,14 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         required(ot <= (holiday_plan.cap(sid) if holiday_plan is not None else ot_profile['cap']), sid + '_ot', ot_label)
         if st.get('overtimeExact') is not None:
             required(ot == st['overtimeExact'], sid + '_ot_exact', label + f"の残業は月{st['overtimeExact']}回ちょうど")
+        if p['overtimeGapTiers'] and st['canOvertime'] and st['type'] != 'part':
+            target = p.get('plannedOvertime', {}).get(sid, st.get('overtimeExact'))
+            if type(target) is not int or not 0 <= target <= 6:
+                return {'status': 'INVALID_INPUT', 'errors': ['残業配分を決めてから配置してください。']}
+            model.add(ot == target)
+            flags = [x[sid, d, 'overtime'] for d in range(n)]
+            quality.extend(overtime_spacing.gap_terms(model, p['history'][sid], flags, target,
+                           lambda expr, key, detail: required(expr, sid + '_ot_' + key, label + 'の' + detail)))
         extra = model.new_int_var(-n, n, sid + '_extra_off')
         model.add(extra == off - minimum_off)
         extra_off.append(extra)
@@ -1018,7 +1028,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         limit = search_budget(limit)
         solver.parameters.max_time_in_seconds = max(.000001, min(limit, _deadline - time.monotonic() - .1)) if _deadline is not None else limit
         solver.parameters.random_seed = seed
-        solver.parameters.num_search_workers = ((SEARCH_WORKERS if holiday_plan is None and _deadline is None else 4)
+        solver.parameters.num_search_workers = ((_workers or (SEARCH_WORKERS if holiday_plan is None and _deadline is None else 4))
                                                 if allow_staffing_shortfall else 1)
         return solver
     if holiday_plan is not None:
@@ -1195,6 +1205,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             break
         refined = polish(p, assignments, budget)
         elapsed += time.monotonic() - started
+        if p['overtimeGapTiers'] and refined is not assignments:
+            violates_gap = any(e['code'].startswith('overtime_gap_') for e in validate(raw, refined))
+            if violates_gap or (quality_first and rank_of(refined) >= rank_of(assignments)):
+                refined = assignments
         if refined is not assignments and result.pop('previousKept', False):
             result.pop('explanation', None)
         assignments = refined
@@ -1434,7 +1448,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 old_score += (ab_distribution.penalty(p, initial_assignments),)
                 new_score += (result['allocation']['abDistributionPenalty'],)
             result['improved'] = repaired_initial or old_score > new_score
-    if p['overtimeSpacing'] and (any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')
+    if p['overtimeSpacing'] and (allocation.get('fourOvertimePairs') or any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')
                                  or allocation['overtimeCrowding'] or allocation['overtimeEmptySections'] or allocation['overtimeOffsetExcess']):
         # 主探索が最適でも、勤務日を固定した仕上げは全勤務表を通した最少証明ではない。
         status_key = 'solverStatus' if is_draft else 'status'

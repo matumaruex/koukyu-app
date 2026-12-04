@@ -20,6 +20,7 @@ def table_rank(p, rows, errors, *, allocation=None, cycle_excess=None, night_res
     if night_rest_preferences is None:
         night_rest_preferences = preference_report(p, rows)
     return rank({
+        'overtimeGapViolations': sum(e['code'].startswith('overtime_gap_') for e in errors),
         'restExceptionCount': rest_exception_count(errors),
         'exceptionCount': exception_count(p, errors),
         'nightRemainderExceptions': by_code.get('night_remainder', {}).get('exceptions', 0),

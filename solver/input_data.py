@@ -68,6 +68,9 @@ def normalize(raw):
         raise ValueError('maxExtraOffSpread must be an integer from 0 to period length.')
     p['start'] = date(year, month, 16)
     # 通常画面では週上限を使わない。項目がない旧入力は当時の判定を維持する。
+    p.setdefault('overtimeGapTiers', False)
+    if type(p['overtimeGapTiers']) is not bool:
+        raise ValueError('残業間隔の設定を確認してください。')
     p.setdefault('maxConsecutiveOff', None)
     if p['maxConsecutiveOff'] is not None and (type(p['maxConsecutiveOff']) is not int or p['maxConsecutiveOff'] != 3):
         raise ValueError('maxConsecutiveOff must be 3 when enabled.')
@@ -237,5 +240,11 @@ def normalize(raw):
         p['history'][sid] = ['off'] * (7 - len(values)) + values
     p['historyPolicy'] = ('five-day-no-weekly-1' if not p['partWeeklyLimit'] else
                           'five-day-history-1' if any(v == 5 for v in p['historyVerification']['providedDays'].values()) else None)
+    if 'plannedOvertime' in p:
+        planned = p['plannedOvertime']
+        eligible = {st['id'] for st in p['staff'] if st['type'] != 'part' and st['canOvertime']}
+        if (not isinstance(planned, dict) or set(planned) != eligible
+                or any(type(v) is not int or not 0 <= v <= 6 for v in planned.values())):
+            raise ValueError('職員別の残業配分を確認してください。')
     return p
 
