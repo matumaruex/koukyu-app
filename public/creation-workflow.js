@@ -25,16 +25,18 @@ function compare(a,b){const quality=compareRanks(rank(a),rank(b));if(quality)ret
  const u=proof(a),v=proof(b);for(let i=0;i<u.length;i++)if(u[i]!==v[i])return Number(v[i])-Number(u[i]);return 0;}
 function candidate(r){return r?.assignments&&Object.keys(r.assignments).length>0&&['OPTIMAL','FEASIBLE','DRAFT'].includes(r.status);}
 async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true,onExtend=()=>{},improvement=false,compareInitial=false}){
- let initialRank=null,best=null,last=null,seconds=0,error=null,resume=null,done=false,shortfallBound=null;const rounds=[];
- while(MAX_SECONDS-seconds>0.1){
+ let initialRank=null,best=null,last=null,seconds=0,spent=0,error=null,resume=null,done=false,shortfallBound=null;const rounds=[];
+ while(MAX_SECONDS-spent>0.1){
   if(!isCurrent())return {stale:true};
-  const budget=Math.min(BASE_SECONDS,MAX_SECONDS-seconds),baseline=best?.assignments||initialAssignments;
+  const budget=Math.min(BASE_SECONDS,MAX_SECONDS-spent),baseline=best?.assignments||initialAssignments;
   try{
+   const started=Date.now();
    const r=await request({input,seconds:budget,adaptive:false,qualityFirst:true,...(improvement?{improvementPass:true}:{}),...(compareInitial&&!rounds.length?{compareInitial:true}:{}),seed:nextSeed(),...(baseline?{initialAssignments:baseline}:{}),...(resume?{resume}:{})});
    if(!isCurrent())return {stale:true};
    if(!rounds.length)initialRank=r.initialRank;
    last=r;
-   const elapsed=Number.isFinite(r.seconds)&&r.seconds>=0?r.seconds:budget;
+   const elapsed=Number.isFinite(r.seconds)&&r.seconds>=0?r.seconds:Math.max(0,(Date.now()-started)/1000);
+   spent+=Number.isFinite(r.seconds)&&r.seconds>0?r.seconds:budget;
    seconds+=elapsed;rounds.push({seconds:elapsed,status:r.status,reason:r.search?.reason||null,stage:r.search?.resume?.stage||null,
     ...(Array.isArray(r.search?.unconfirmedStages)?{unconfirmedStages:r.search.unconfirmedStages}:{})});
    // 理論上の下限は回を重ねても有効なので、いちばん高い値を使う。
@@ -43,13 +45,14 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
     ?compareRanks(rank(r),rank(best))<0||(sameAssignments(r.assignments,best.assignments)&&compare(r,best)<=0)
     :compare(r,best)<=0));
    if(improved)best=r;
+   if(['INVALID_INPUT','VALIDATION_FAILED'].includes(r.status)&&best){error='続きの計算を完了できませんでした。';break;}
    if(r.status==='WORKER_ERROR'){error='計算を完了できませんでした。';break;}
    if(['OPTIMAL','INFEASIBLE','INVALID_INPUT','VALIDATION_FAILED'].includes(r.status)){done=r.status==='OPTIMAL';break;}
    if(r.search?.done===true){done=true;break;}
    if(!(r.search?.continueRecommended===true||r.status==='UNKNOWN'))break;
    // 続きは、今いちばん良い表から再開する（悪化した応答の段階情報は使わない）。
    resume=improved||!best?(r.search?.resume||null):null;
-   if(MAX_SECONDS-seconds<=0.1){rounds.at(-1).timeLimitReached=true;break;}
+   if(MAX_SECONDS-spent<=0.1){rounds.at(-1).timeLimitReached=true;break;}
    onExtend(r);
   }catch(e){if(!isCurrent())return {stale:true};error=e;break;}
  }

@@ -197,7 +197,7 @@ def check_resume(value, quality_first):
     if distribution_policy is not None and (not isinstance(distribution_policy, str) or len(distribution_policy) > 40):
         raise ValueError('resume.nightDistributionPolicy を確認してください。')
     overtime_distribution_policy = value.get('overtimeDistributionPolicy')
-    if overtime_distribution_policy is not None and (not isinstance(overtime_distribution_policy, str) or len(overtime_distribution_policy) > 40):
+    if overtime_distribution_policy is not None and (not isinstance(overtime_distribution_policy, str) or len(overtime_distribution_policy) > 96):
         raise ValueError('resume.overtimeDistributionPolicy を確認してください。')
     night_consecutive_policy = value.get('nightConsecutivePolicy')
     if night_consecutive_policy is not None and (not isinstance(night_consecutive_policy, str) or len(night_consecutive_policy) > 40):
