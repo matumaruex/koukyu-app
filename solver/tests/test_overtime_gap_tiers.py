@@ -62,6 +62,13 @@ class OvertimeGapTests(unittest.TestCase):
         for sid in rows:
             self.assertEqual(sorted(rows[sid].values()), sorted(improved[sid].values()))
 
+    def test_actual_combined_distribution_policy_can_resume(self):
+        from solver.service import check_resume
+        from solver.overtime_distribution import POLICY
+        policy = POLICY + '+gaps-2+tiers-1'
+        resume = check_resume({'stage': 'placement', 'overtimeDistributionPolicy': policy}, True)
+        self.assertEqual(resume['overtimeDistributionPolicy'], policy)
+
     def test_first_distribution_is_retained_during_retry(self):
         raw, rows = self.fixture([1, 3, 9])
         with patch('solver.service.solve', side_effect=[{'assignments': rows}, {'status': 'UNKNOWN'}]) as solve:
