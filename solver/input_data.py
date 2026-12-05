@@ -70,6 +70,9 @@ def normalize(raw):
     # 通常画面では週上限を使わない。項目がない旧入力は当時の判定を維持する。
     if type(p.get('periodBalance', False)) is not bool:
         raise ValueError('月内の配分設定を確認してください。')
+    reference = p.get('periodPreferenceReference')
+    if reference is not None and (type(reference) is not int or not 0 <= reference <= 40 * p['days']):
+        raise ValueError('夜勤明け希望の比較件数を確認してください。')
     p.setdefault('overtimeGapTiers', False)
     if type(p['overtimeGapTiers']) is not bool:
         raise ValueError('残業間隔の設定を確認してください。')

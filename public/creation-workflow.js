@@ -3,13 +3,16 @@
 // 1回の通信は60秒以内。サーバーが「まだ良くなっている段階がある」と返す間は、続きから自動で呼び直す。
 // 各段階は、最少と証明できたか一定時間良くならなかったときに次へ進み、すべて終われば完了。1回の探索は最大8分。新規作成では、その表から追加改善を1回行う。
 const BASE_SECONDS=60,MAX_SECONDS=480;
-function rank(r){const m=r.allocation||{};
+function rank(r){return rankWithReference(r,r.allocation?.periodPreferenceReference);}
+function rankWithReference(r,reference=r.allocation?.periodPreferenceReference){const m=r.allocation||{};
+ const unmet=r.nightRestPreferences?.unmet?.length||0;
+ const preferenceCost=Number.isInteger(reference)?Math.max(0,unmet-reference-1):unmet;
  const ot=m.overtimeTotal||0,balance=m.overtimeBalance??m.overtimeSpread??0,surplus=m.surplusTotal||0;
  const spacing=[];
  if(m.overtimeSpacingProfile){
   spacing.push(m.extraOffSpread||0);
   if(Number.isInteger(m.fourOvertimePairs))spacing.push(m.fourOvertimePairs);
-  if(m.periodBalanceProfile)spacing.push(...m.periodBalanceProfile);
+  if(m.periodBalanceProfile)spacing.push(...m.periodBalanceProfile,unmet);
   if(Number.isInteger(m.overtimeCrowding))spacing.push(m.overtimeSpanDeficit,m.overtimeCrowding);
   spacing.push(...m.overtimeSpacingProfile);
   if(Number.isInteger(m.overtimeEmptySections))spacing.push(m.overtimeEmptySections);
@@ -17,9 +20,9 @@ function rank(r){const m=r.allocation||{};
  const distribution=m.overtimeSpacingProfile?[m.overtimeEmptyThirds,m.overtimeDistributionPenalty||0,m.overtimeShortGaps].filter(Number.isInteger):[];
  const allocationOrder=m.staffingTargetFirst?[surplus,ot,balance]:[ot,balance,surplus];
  const hardGaps=Number.isInteger(m.fourOvertimePairs)?[r.overtimeGapViolations||0]:[];
- return [...hardGaps,r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,r.nightRestPreferences?.unmet?.length||0,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
+ return [...hardGaps,r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,preferenceCost,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
 function compareRanks(x,y){for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
-function compare(a,b){const quality=compareRanks(rank(a),rank(b));if(quality)return quality;
+function compare(a,b){const quality=compareRanks(rank(a),rankWithReference(b,a.allocation?.periodPreferenceReference));if(quality)return quality;
  // 同じ品質なら、既に確認できた最少証明を時間切れの応答で失わない。
  const proof=r=>[r.status==='OPTIMAL'||r.status==='DRAFT'&&r.solverStatus==='OPTIMAL',!!r.preferencePriorityProven,!!r.allocation?.minimumOvertimeProven,!!r.overtimeFairness?.minimumSpreadProven,!!r.shortfallProvenMinimum,!!r.nightFairness?.minimumSpreadProven];
  const u=proof(a),v=proof(b);for(let i=0;i<u.length;i++)if(u[i]!==v[i])return Number(v[i])-Number(u[i]);return 0;}
@@ -42,9 +45,12 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
    // 理論上の下限は回を重ねても有効なので、いちばん高い値を使う。
    if(Number.isInteger(r.shortfallLowerBound))shortfallBound=Math.max(shortfallBound??0,r.shortfallLowerBound);
    const improved=candidate(r)&&(!best||(input.nightGapSpacing===true
-    ?compareRanks(rank(r),rank(best))<0||(sameAssignments(r.assignments,best.assignments)&&compare(r,best)<=0)
+    ?compareRanks(rank(r),rankWithReference(best,r.allocation?.periodPreferenceReference))<0||(sameAssignments(r.assignments,best.assignments)&&compare(r,best)<=0)
     :compare(r,best)<=0));
-   if(improved)best=r;
+   if(improved){
+    best=r;
+    if(Number.isInteger(r.allocation?.periodPreferenceReference))input={...input,periodPreferenceReference:r.allocation.periodPreferenceReference};
+   }
    if(['INVALID_INPUT','VALIDATION_FAILED'].includes(r.status)&&best){error='続きの計算を完了できませんでした。';break;}
    if(r.status==='WORKER_ERROR'){error='計算を完了できませんでした。';break;}
    if(['OPTIMAL','INFEASIBLE','INVALID_INPUT','VALIDATION_FAILED'].includes(r.status)){done=r.status==='OPTIMAL';break;}
@@ -70,12 +76,12 @@ function sameAssignments(a,b){
 async function create(options){
  if(options.initialAssignments)return run({...options,improvement:true,compareInitial:true});
  const first=await run(options),best=first.best;
- if(first.stale||first.error||!best||best.status==='OPTIMAL'||best.solverStatus==='OPTIMAL')return first;
+ if(first.stale||first.error||!best||((best.status==='OPTIMAL'||best.solverStatus==='OPTIMAL')&&!(best.allocation?.periodBalancePenalty&&best.nightRestPreferences?.metCount)))return first;
  options.onImprove?.();
  const extra=await run({...options,initialAssignments:best.assignments,improvement:true,onExtend:options.onImprove});
  if(extra.stale)return extra;
  const other=extra.best;
- const useOther=other&&(compareRanks(rank(other),rank(best))<0||(sameAssignments(other.assignments,best.assignments)&&compare(other,best)<0));
+ const useOther=other&&(compareRanks(rank(other),rankWithReference(best,other.allocation?.periodPreferenceReference))<0||(sameAssignments(other.assignments,best.assignments)&&compare(other,best)<0));
  return {...extra,best:useOther?other:best,seconds:first.seconds+extra.seconds,rounds:first.rounds.concat(extra.rounds),automaticImprovement:true,error:extra.error||(!other?'追加計算を完了できませんでした。':null)};
 }
 return {BASE_SECONDS,MAX_SECONDS,rank,compare,compareRanks,sameAssignments,run,create};

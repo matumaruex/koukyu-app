@@ -119,6 +119,18 @@ def dispatch(payload, *, _deadline=None):
         rule['_deadline'] = deadline
         if not quality_first and adaptive:
             rule.update(min_seconds=min(ADAPTIVE_MIN_SECONDS, seconds), after_first=min(ADAPTIVE_AFTER_FIRST, seconds))
+    # 追加改善の起点は検査済みの表。再計算で許容件数を積み増さない。
+    if (rule.get('improvement_pass') and p.get('periodBalance') and p['nightGapSpacing']
+            and p['overtimeSpacing'] and initial) and not any(
+            e['code'] == 'structure' for e in validate(raw, initial)):
+        unmet = len(report(p, initial)['unmet'])
+        previous = p.get('periodPreferenceReference')
+        reference = unmet if previous is None else min(unmet, previous)
+        raw = dict(raw, periodPreferenceReference=reference)
+        p['periodPreferenceReference'] = reference
+    elif 'periodPreferenceReference' in raw:
+        raw = {key: value for key, value in raw.items() if key != 'periodPreferenceReference'}
+        p.pop('periodPreferenceReference', None)
     result = solve(raw, seconds=seconds, seed=seed, initial_assignments=initial, allow_staffing_shortfall=allow_shortfall, allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions, **rule)
     if rule.get('improvement_pass') and payload.get('compareInitial') is True and payload.get('initialAssignments') and result.get('status') != 'INVALID_INPUT':
         rows = payload['initialAssignments']

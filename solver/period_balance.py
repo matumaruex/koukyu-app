@@ -39,6 +39,35 @@ def build(model, days, x, staff_by_shift):
     return WEIGHT * sum(terms)
 
 
+def refine_requests(model, p, x, rows, surplus, misses, new_solver, extract, seconds):
+    """各人の月間回数を保ったまま、夜勤後の希望と月内配分を一緒に探す。"""
+    from ortools.sat.python import cp_model
+    from .allocation import metrics
+    deadline = monotonic() + seconds
+    baseline = metrics(p, rows)
+    local = model.clone()
+    days = p['days']
+    kinds = {'night': [], 'overtime': []}
+    for sid, row in rows.items():
+        counts = Counter(row.values())
+        for kind in ('night', 'overtime', 'off'):
+            local.add(sum(x[sid, day, kind] for day in range(days)) == counts[kind])
+            if kind in kinds and counts[kind]:
+                kinds[kind].append(sid)
+    local.add(surplus <= baseline['surplusTotal'])
+    local.add(misses <= p['periodPreferenceReference'] + 1)
+    cost = build(local, days, x, kinds)
+    local.add(cost < WEIGHT * baseline['periodBalancePenalty'])
+    # まず分散を良くし、同じ点なら夜勤明けに続く希望休を多くする。
+    local.minimize(cost * (p['periodPreferenceReference'] + 2) + misses)
+    remaining = deadline - monotonic()
+    if remaining > 0:
+        solver = new_solver(remaining)
+        if solver.solve(local) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            return extract(solver)
+    return rows
+
+
 def profile(p, assignments):
     costs = {'night': [], 'overtime': []}
     for st in p['staff']:

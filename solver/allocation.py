@@ -1,5 +1,6 @@
 """月全体の残業・配置を評価する。完成表の独立検査とは別の計算。"""
 from . import period_balance
+from .night_preferences import report as preference_report
 from .input_data import overtime_profile
 from .overtime_preference import offsets, score_bounds, ideal_balance as ideal_balance_fn, active
 from .night_distribution import bound as distribution_bound, report as distribution_report, WEIGHT as DISTRIBUTION_WEIGHT
@@ -65,6 +66,7 @@ def minor_unit(p):
     # 追加公休の差1日を、夜勤・残業の分散やA/B比率など細部の改善で逆転しない。
     overtime_bound = 6 * k * OVERTIME_DISTRIBUTION_WEIGHT if p.get('overtimeSpacing') else overtime_distribution_bound(p)
     if p.get('periodBalance'):
+        overtime_bound += k * n
         overtime_bound += 2 * (n + 6 * k + 2 * (n + 6)) * period_balance.WEIGHT
     return (6 * k if p.get('overtimeGapTiers') else 0) + 36 * k + n * (100 * k + 1) + 100 * k + 1 + distribution_bound(p) + overtime_bound
 
@@ -184,6 +186,10 @@ def metrics(p, assignments):
         spacing['fourOvertimePairs'] = four
     if p.get('periodBalance'):
         spacing['periodBalanceProfile'], spacing['periodBalancePenalty'] = period_balance.profile(p, assignments)
+        reference = p.get('periodPreferenceReference')
+        if reference is not None:
+            spacing['periodPreferenceReference'] = reference
+        minor += len(preference_report(p, assignments)['unmet'])
         minor += period_balance.WEIGHT * spacing['periodBalancePenalty']
     return {'overtimeTotal': sum(ot.values()), 'overtimeByStaff': ot,
             'overtimeSpread': ot_range, 'overtimeBalance': ot_balance,

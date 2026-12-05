@@ -37,6 +37,48 @@ class PeriodBalanceTests(unittest.TestCase):
         self.assertLess(rank([2,2,1]), rank([3,0,0]))
         self.assertLess(rank([3,0,0]), rank([3,1,0]))
 
+    def test_repeat_improvement_uses_the_original_reference(self):
+        from unittest.mock import patch
+        from solver.input_data import normalize
+        from solver.night_preferences import report
+        from solver.service import dispatch
+        from solver.tests.test_background_parity import night_gap_tables
+
+        raw, rows, _, _ = night_gap_tables()
+        raw.update(periodBalance=True, requests={'A': [6, 12, 18, 24]})
+        baseline = len(report(normalize(raw), rows)['unmet'])
+        self.assertGreater(baseline, 1)
+        payload = dict(input=raw, qualityFirst=True, improvementPass=True, initialAssignments=rows)
+        with patch('solver.service.solve', return_value={'status': 'UNKNOWN'}) as solve:
+            dispatch(payload)
+            self.assertEqual(solve.call_args.args[0]['periodPreferenceReference'], baseline)
+            raw['periodPreferenceReference'] = baseline - 1
+            dispatch(payload)
+            self.assertEqual(solve.call_args.args[0]['periodPreferenceReference'], baseline - 1)
+            dispatch(dict(payload, improvementPass=False))
+            self.assertNotIn('periodPreferenceReference', solve.call_args.args[0])
+
+    def test_monthly_budget_is_shared_by_all_staff_and_matches_browser(self):
+        from pathlib import Path
+        from solver.background_normal import rank
+        import json
+        import subprocess
+
+        def candidate(worst, unmet):
+            return {'allocation': {'periodBalanceProfile': [worst, 0], 'overtimeSpacingProfile': [0],
+                                   'periodPreferenceReference': 7},
+                    'nightRestPreferences': {'unmet': [{}] * unmet}}
+
+        cases = [candidate(worst, unmet) for worst, unmet in [(3, 7), (2, 8), (1, 9), (0, 11), (2, 7)]]
+        scores = [rank(case) for case in cases]
+        self.assertLess(scores[1], scores[0])
+        self.assertLess(scores[1], scores[2])
+        self.assertLess(scores[0], scores[3])
+        self.assertLess(scores[4], scores[1])
+        js = "console.log(JSON.stringify(JSON.parse(process.argv[1]).map(r => require('./public/creation-workflow.js').rank(r))))"
+        browser = subprocess.check_output(['node', '-e', js, json.dumps(cases)], cwd=Path(__file__).resolve().parents[2])
+        self.assertEqual(scores, json.loads(browser))
+
     def test_polish_improves_two_staff_without_changing_shift_totals(self):
         from collections import Counter
         from solver.input_data import normalize
