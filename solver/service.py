@@ -26,6 +26,9 @@ def dispatch(payload, *, _deadline=None):
             raise ValueError('40人以内で指定してください。')
         if payload.get('mode') not in (None, 'normal'):
             raise ValueError('公休おまかせは終了しました。通常の公休表をご利用ください。')
+        if payload.get('action') == 'adjust':
+            from .adjustment import adjust
+            return adjust(payload, _deadline=_deadline)
         if payload.get('action') == 'validate':
             errors = validate(raw, payload.get('assignments'))
             result = {'status': 'INVALID' if errors else 'VALID', 'validationErrors': errors, 'boundaryComplete': p['boundaryComplete'], 'historyVerification': p['historyVerification']}

@@ -285,7 +285,8 @@ def polish(p, rows, seconds):
         for i, shift in enumerate(row, 1):
             flag = int(shift == 'overtime')
             if (shift in allowed and len(allowed) > 1 and i not in p['locked'].get(sid, {})
-                    and i not in p['shiftRequests'].get(sid, {})):
+                    and i not in p['shiftRequests'].get(sid, {})
+                    and i not in p.get('adjustments', {}).get(sid, {})):
                 cell = {s: model.new_bool_var('') for s in allowed}
                 choices[sid, i] = cell
                 model.add_exactly_one(cell.values())

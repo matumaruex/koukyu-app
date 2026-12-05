@@ -180,7 +180,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -453,6 +453,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 wish(x[sid, d, requested] == 1, f'{sid}_shift_request_{d}',
                      label + f'の{dt}の希望勤務「{shift_label}」',
                      {'kind': 'shiftRequest', 'staff': sid, 'day': d + 1, 'shift': requested})
+            adjusted = p['adjustments'].get(sid, {}).get(d + 1)
+            if adjusted is not None:
+                required(x[sid, d, adjusted] == 1, sid + '_adjustment', label + 'の調整指定')
             locked = p['locked'].get(sid, {}).get(d + 1)
             if locked is not None:
                 wish(x[sid, d, locked] == 1, sid + '_locked', label + 'の固定済み勤務',
@@ -750,6 +753,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if night_excess and not relax_wishes and not allow_rule_exceptions:
         # 厳密な作成では、夜勤の端数は必ず優先する人へ（避けられない分を除く）。
         required(sum(night_excess) <= remainder_plan['allowance'], 'night_remainder', '夜勤の端数は優先する人へ')
+    if _repair_reference is not None:
+        # 通常の配置評価・仕上げを通さず、変更数の評価と独立検査で返す。
+        from .adjustment import finish_model
+        return finish_model(model, p, x, raw, _repair_reference, requested_seconds, seed, _deadline)
     if relax_wishes:
         if _deadline is not None:
             seconds = max(.000001, min(seconds, _deadline - time.monotonic() - .15))

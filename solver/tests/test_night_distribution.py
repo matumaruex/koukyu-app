@@ -327,12 +327,12 @@ class NightGapTests(unittest.TestCase):
                                  sum(covers(st, before[st['id']][str(d)], t) for st in p['staff']))
 
     def test_polish_does_not_change_protected_cells(self):
-        for protection in ('all', 'shiftRequests', 'requests', 'fixed_early'):
+        for protection in ('all', 'shiftRequests', 'adjustments', 'requests', 'fixed_early'):
             raw, before, _ = gap_swap_fixture()
             if protection == 'all':
                 raw['locked'] = deepcopy(before)
-            elif protection == 'shiftRequests':
-                raw['shiftRequests'] = {'D': {'1': 'night'}}
+            elif protection in ('shiftRequests', 'adjustments'):
+                raw[protection] = {'D': {'1': 'night'}}
             elif protection == 'requests':
                 raw['requests'] = {'A': [1]}
             else:

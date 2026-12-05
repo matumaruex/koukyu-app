@@ -371,3 +371,5 @@ dialog.landscape-dialog{position:fixed;inset:0;margin:0;width:100vw;width:100dvw
 .history-edit-dialog .history-calendar .history-entered{font-weight:700}
 .history-edit-dialog .history-calendar .history-entered[aria-pressed=false]{border-color:#8fa1c7}
 }
+/* 本来の希望は赤いまま、採用した調整指定は枠と「調」で区別する。 */
+.month-table td.adjusted{box-shadow:inset 0 0 0 2px #24759b}.adjustment-mark{font-size:10px;display:inline-block;color:#175a80;margin-left:2px}.adjustment-dialog .field{margin:10px 0}.adjustment-entry{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #d9dfe4}.adjustment-entry span{min-width:0;overflow-wrap:anywhere}.adjustment-entry button{flex-shrink:0}.adjustment-diff{padding-left:22px;line-height:1.8}.adjustment-warnings{padding:12px;border:1px solid #bd9248;background:#fff5df;color:#493515;border-radius:10px;margin:12px 0}
