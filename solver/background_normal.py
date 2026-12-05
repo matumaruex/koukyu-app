@@ -13,8 +13,8 @@ def allocation_rank(m):
         values.append(m.get('extraOffSpread') or 0)
         if 'fourOvertimePairs' in m:
             values.append(m['fourOvertimePairs'])
-        if 'periodBalancePenalty' in m:
-            values.append(m['periodBalancePenalty'])
+        if 'periodBalanceProfile' in m:
+            values.extend(m['periodBalanceProfile'])
         if 'overtimeCrowding' in m:
             values.extend([m['overtimeSpanDeficit'], m['overtimeCrowding']])
         values.extend(m['overtimeSpacingProfile'])

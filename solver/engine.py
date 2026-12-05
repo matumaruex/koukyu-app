@@ -1206,7 +1206,20 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         return result
     assignments = initial_assignments if keep_previous else phase_candidate if phase_candidate is not None else extract(solver)
     before_polish = assignments
-    for polish, limit in ((overtime_spacing.polish, spacing_seconds), (ab_distribution.polish, ab_seconds)):
+    refinements = []
+    if quality_first and p.get('periodBalance') and spacing_seconds:
+        def balance_periods(p, rows, budget):
+            def accept(previous, candidate):
+                errors = validate(raw, candidate)
+                if any(not permitted_shortfall(e) for e in errors) or (errors and not allow_staffing_shortfall):
+                    return False
+                return table_rank(p, candidate, errors) < rank_of(previous)
+            return period_balance.polish(p, rows, budget, accept)
+        period_seconds = spacing_seconds / 2
+        refinements.append((balance_periods, period_seconds))
+        spacing_seconds -= period_seconds
+    refinements.extend([(overtime_spacing.polish, spacing_seconds), (ab_distribution.polish, ab_seconds)])
+    for polish, limit in refinements:
         if not limit:
             continue
         started = time.monotonic()
