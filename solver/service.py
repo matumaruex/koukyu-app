@@ -98,7 +98,7 @@ def dispatch(payload, *, _deadline=None):
             baseline = initial
             if baseline is None and any(st.get('overtimeExact') is None for st in eligible):
                 # 間隔条件を入れる前の配分を採用する。ここで得た勤務・証明はそのまま公開しない。
-                allocation = solve(dict(raw, overtimeGapTiers=False), seconds=seconds / 2, seed=seed,
+                allocation = solve(dict(raw, overtimeGapTiers=False, periodBalance=False), seconds=seconds / 2, seed=seed,
                                    quality_first=True, allow_staffing_shortfall=allow_shortfall,
                                    allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions,
                                    _deadline=min(deadline, started + seconds / 2), _workers=rule['_workers'])

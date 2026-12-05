@@ -4,6 +4,7 @@ from itertools import combinations
 from time import monotonic
 
 from ortools.sat.python import cp_model
+from . import period_balance
 from .early_streak import EARLY_SHIFTS, three_day_limits
 
 from .overtime_cycles import carry_in
@@ -149,9 +150,10 @@ def _section_terms(model, flags, count):
 
 
 def refine_placement(model, p, shifts, rows, new_solver, extract, seconds):
-    """元の勤務モデルで朝・昼・夕の人数、各人の残業・公休・夜勤回数を保ちながら配置を探す。"""
+    """元の勤務モデルで各人の残業・公休・夜勤回数を保って配置を探す。"""
     old_span, original, _, _ = low_count_totals(p, rows)
-    if not (old_span or original):
+    period_cost = period_balance.profile(p, rows)[1] if p.get('periodBalance') else 0
+    if not (period_cost or old_span or original):
         return rows
     deadline = monotonic() + seconds
     local = model.clone()
@@ -176,21 +178,21 @@ def refine_placement(model, p, shifts, rows, new_solver, extract, seconds):
                 local.add_hint(var, int(kind == shift))
                 monthly[kind].append(var)
                 for t in CHECKPOINTS:
-                    if covers(st, kind, t):
+                    if not period_cost and covers(st, kind, t):
                         daily[i, t].append(var - int(kind == shift))
         for kind, terms in monthly.items():
             if kind not in ('early', 'late'):
                 local.add(sum(terms) == counts[kind])
-        if counts['overtime']:
+        if counts['overtime'] and not period_cost:
             burden_scores.append(_burden_expr(local, flags, baseline[0]))
-        if 2 <= counts['overtime'] <= 4:
+        if not period_cost and 2 <= counts['overtime'] <= 4:
             span, terms = _concentration_terms(local, flags, counts['overtime'])
             spans.append(span)
             costs.extend(terms)
     for terms in daily.values():
         local.add(sum(terms) == 0)
     # 中1日・7日間の近接負担を、どの順位でも元の表より大きくしない。
-    for level in range(1, baseline[0] + 1):
+    for level in range(1, (max(baseline, default=0) if not period_cost else 0) + 1):
         above = []
         for score in burden_scores:
             flag = local.new_bool_var('')
@@ -198,13 +200,18 @@ def refine_placement(model, p, shifts, rows, new_solver, extract, seconds):
             local.add(score < level).only_enforce_if(flag.Not())
             above.append(flag)
         local.add(sum(above) <= sum(s >= level for s in baseline))
-    worst_span = local.new_int_var(0, p['days'], '')
-    local.add_max_equality(worst_span, spans)
-    # 1人の期間不足をほかの職員の細かな日付調整より先に減らす。
-    unit = _crowding_bound(p) + 1
-    concentration = worst_span * unit + sum(costs)
-    local.add(concentration < old_span * unit + original)
-    local.minimize(concentration * (len(changes) + 1) + sum(changes))
+    if period_cost:
+        by_shift = {kind: [sid for sid, row in rows.items() if kind in row.values()]
+                    for kind in ('night', 'overtime')}
+        objective = period_balance.build(local, p['days'], shifts, by_shift)
+        local.add(objective < period_balance.WEIGHT * period_cost)
+    else:
+        worst_span = local.new_int_var(0, p['days'], '')
+        local.add_max_equality(worst_span, [0, *spans])
+        unit = _crowding_bound(p) + 1
+        objective = worst_span * unit + sum(costs)
+        local.add(objective < old_span * unit + original)
+    local.minimize(objective * (len(changes) + 1) + sum(changes))
     remaining = deadline - monotonic()
     if remaining <= 0:
         return rows
@@ -264,6 +271,7 @@ def polish(p, rows, seconds):
     changes, severity, rolling = [], [], []
     old_rolling = 0
     four_pairs, old_four = [], 0
+    period_costs, old_costs = [], []
     spans, crowding, empty_sections, offset_sections = [], [], [], []
     old_span, old_crowding, old_empty, old_offset = low_count_totals(p, rows)
     # 負担が t 件以上の人数を桁ごとに格納する。上位の1人を下位の合計で逆転できない。
@@ -314,6 +322,9 @@ def polish(p, rows, seconds):
                 four_pairs.extend(pairs)
                 shifts = history[-4:] + row
                 old_four += sum(shifts[i] == shifts[i-2] == 'overtime' for i in range(4, len(shifts)))
+        if p.get('periodBalance'):
+            period_costs.append(period_balance.shift_cost(model, flags))
+            old_costs.append(period_balance.row_cost(p['days'], rows[sid], 'overtime'))
         score = _burden_expr(model, flags, maximum)
         for level in range(maximum):
             above = model.new_bool_var('')
@@ -335,7 +346,8 @@ def polish(p, rows, seconds):
                     model.add_max_equality(excess, [0, sum(flags[start:start + length]) - cap])
                     rolling.append(excess)
                     old_rolling += max(0, row[start:start + length].count('overtime') - cap)
-    if not changes or not (old_four or original_score or old_span or old_crowding or old_empty or old_offset or old_rolling):
+    old_period = 2 * max(old_costs, default=0) + sum(old_costs)
+    if not changes or not (old_period or old_four or original_score or old_span or old_crowding or old_empty or old_offset or old_rolling):
         return rows
     for terms in daily.values():
         model.add(sum(terms) == 0)
@@ -343,7 +355,12 @@ def polish(p, rows, seconds):
     severity, rolling = sum(severity), sum(rolling)
     worst_span = model.new_int_var(0, p['days'], '')
     model.add_max_equality(worst_span, [0, *spans])
-    best, best_key = rows, (old_four, old_span, old_crowding, original_score, old_empty, old_offset, old_rolling, 0)
+    period = 0
+    if period_costs:
+        worst = model.new_int_var(0, 2 * p['days'], '')
+        model.add_max_equality(worst, period_costs)
+        period = 2 * worst + sum(period_costs)
+    best, best_key = rows, (old_four, old_period, old_span, old_crowding, original_score, old_empty, old_offset, old_rolling, 0)
     # 目的を分けて、40人でも重みを掛け合わせた整数が大きくなり過ぎないようにする。
     unit = _crowding_bound(p) + 1
     concentration = worst_span * unit + sum(crowding)
@@ -352,6 +369,8 @@ def polish(p, rows, seconds):
     stages = []
     if old_four:
         stages.append(('four_pairs', sum(four_pairs)))
+    if old_period:
+        stages.append(('period', period))
     if spans and (old_span or old_crowding):
         stages.append(('concentration', concentration))
     if original_score:
@@ -363,15 +382,17 @@ def polish(p, rows, seconds):
             break
         model.add(sum(four_pairs) <= best_key[0])
         if stage != 'four_pairs':
-            model.add(severity <= best_key[3])
-            model.add(concentration <= best_key[1] * unit + best_key[2])
+            model.add(period <= best_key[1])
+        if stage not in ('four_pairs', 'period'):
+            model.add(severity <= best_key[4])
+            model.add(concentration <= best_key[2] * unit + best_key[3])
         model.minimize(objective)
         solver = cp_model.CpSolver()
         solver.parameters.num_search_workers = 1
         solver.parameters.max_time_in_seconds = remaining * (1 if stage == 'detail' else 0.6)
         if solver.solve(model) not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
             continue
-        key = (solver.value(sum(four_pairs)), solver.value(worst_span), solver.value(sum(crowding)), solver.value(severity), solver.value(sum(empty_sections)),
+        key = (solver.value(sum(four_pairs)), solver.value(period), solver.value(worst_span), solver.value(sum(crowding)), solver.value(severity), solver.value(sum(empty_sections)),
                solver.value(sum(offset_sections)), solver.value(rolling), solver.value(sum(changes)))
         if key < best_key:
             best_key = key

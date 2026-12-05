@@ -1478,7 +1478,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 old_score += (ab_distribution.penalty(p, initial_assignments),)
                 new_score += (result['allocation']['abDistributionPenalty'],)
             result['improved'] = repaired_initial or old_score > new_score
-    if p['overtimeSpacing'] and (allocation.get('fourOvertimePairs') or any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')
+    if p['overtimeSpacing'] and (allocation.get('periodBalancePenalty') or allocation.get('fourOvertimePairs') or any(allocation['overtimeSpacingProfile']) or allocation.get('overtimeDistributionPenalty')
                                  or allocation['overtimeCrowding'] or allocation['overtimeEmptySections'] or allocation['overtimeOffsetExcess']):
         # 主探索が最適でも、勤務日を固定した仕上げは全勤務表を通した最少証明ではない。
         status_key = 'solverStatus' if is_draft else 'status'

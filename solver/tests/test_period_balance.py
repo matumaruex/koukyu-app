@@ -36,3 +36,25 @@ class PeriodBalanceTests(unittest.TestCase):
             return allocation_rank(dict(base, periodBalanceProfile=scores))
         self.assertLess(rank([2,2,1]), rank([3,0,0]))
         self.assertLess(rank([3,0,0]), rank([3,1,0]))
+
+    def test_polish_improves_two_staff_without_changing_shift_totals(self):
+        from collections import Counter
+        from solver.input_data import normalize
+        from solver.period_balance import polish
+        from solver.tests.test_overtime_fairness import overtime_fixture
+        from solver.validator import validate
+
+        raw, rows = overtime_fixture()
+        raw.update(periodBalance=True, dailyRequiredStaff={}, locked={})
+        for sid, dates in [('s0', (1,6,11)), ('s1', (19,24,29)), ('s2', ())]:
+            rows[sid] = {str(d): 'overtime' if d in dates else 'off' for d in range(1,32)}
+        raw['locked'] = {sid: {d:v for d,v in row.items() if sid not in ('s0','s1') or d not in ('6','24')}
+                         for sid,row in rows.items()}
+        p = normalize(raw)
+        best = polish(p, rows, 1, lambda prev, candidate: not validate(raw,candidate))
+        self.assertLess(profile(p,best)[0], profile(p,rows)[0])
+        self.assertEqual(validate(raw,best), [])
+        for sid in rows:
+            self.assertEqual(Counter(rows[sid].values()), Counter(best[sid].values()))
+        for day in rows['s0']:
+            self.assertEqual(Counter(row[day] for row in rows.values()), Counter(row[day] for row in best.values()))
