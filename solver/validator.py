@@ -131,6 +131,9 @@ def validate(raw, assignments):
                 if requested is not None and shift != requested:
                     fail('shift_request', sid, day)
                     errors[-1].update(requested=requested, actual=shift)
+                adjusted = p['adjustments'].get(sid, {}).get(day)
+                if adjusted is not None and shift != adjusted:
+                    fail('adjustment', sid, day, '採用した調整指定と異なる勤務です。')
                 expected = p['locked'].get(sid, {}).get(day)
                 if expected is not None and shift != expected:
                     fail('locked', sid, day)

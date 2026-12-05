@@ -12,7 +12,7 @@ const RosterStorage=(()=>{
   function snapshotStaff(staff,legacy=false){return copy(staff).map(st=>({...st,maxConsecutive:st.maxConsecutive||(legacy?(st.type!=='part'&&(st.nightShiftType||'none')!=='none'?2:5):3)}));}
   function capture(data,period,name,id,createdAt=new Date().toISOString(),legacy=false){
     const schedule=copy(data.schedules[period]);
-    for(const field of ['previous','retryLong','workSnapshot'])delete schedule[field];
+    for(const field of ['previous','retryLong','workSnapshot','adjustmentDraft'])delete schedule[field];
     return {id,name,period,createdAt,staff:snapshotStaff(data.staff,legacy),preferences:copy(data.preferences),schedule};
   }
   function clearResult(schedule){

@@ -50,7 +50,8 @@ def _balance_by_swaps(p, rows, deadline):
             restricted.add(sid)
         for i, shift in enumerate(shifts):
             if (shift in ('early', 'late') and i + 1 not in p['locked'].get(sid, {})
-                    and i + 1 not in p['shiftRequests'].get(sid, {})):
+                    and i + 1 not in p['shiftRequests'].get(sid, {})
+                    and i + 1 not in p.get('adjustments', {}).get(sid, {})):
                 choices[i].append(sid)
 
     improved = rows
@@ -107,7 +108,8 @@ def polish(p, rows, seconds):
             day = i + 1
             is_early = int(shift == 'early')
             if (shift in ('early', 'late') and day not in p['locked'].get(sid, {})
-                    and day not in p['shiftRequests'].get(sid, {})):
+                    and day not in p['shiftRequests'].get(sid, {})
+                    and day not in p.get('adjustments', {}).get(sid, {})):
                 var = model.new_bool_var(f'{sid}_{day}_A')
                 variables[sid, day] = var
                 changes.append(1 - var if is_early else var)

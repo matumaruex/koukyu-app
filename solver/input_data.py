@@ -200,8 +200,9 @@ def normalize(raw):
     p.setdefault('requests', {})
     p.setdefault('shiftRequests', {})
     p.setdefault('locked', {})
+    p.setdefault('adjustments', {})
     p.setdefault('history', {})
-    for field in ('requests', 'shiftRequests', 'locked', 'history'):
+    for field in ('requests', 'shiftRequests', 'locked', 'adjustments', 'history'):
         if not isinstance(p[field], dict) or set(p[field]) - ids:
             raise ValueError(f'{field}: unknown staff ID or invalid mapping.')
     for sid, days in p['requests'].items():
@@ -219,6 +220,17 @@ def normalize(raw):
                 raise ValueError(f'{sid}: invalid requested shift or day.')
             normalized[int(key)] = value
         p['shiftRequests'][sid] = normalized
+    for sid, values in p['adjustments'].items():
+        if not isinstance(values, dict):
+            raise ValueError('調整指定の形式を確認してください。')
+        normalized = {}
+        for day, shift in values.items():
+            if (type(day) not in (str, int) or not str(day).isdigit()
+                    or not 1 <= int(day) <= p['days'] or int(day) in normalized
+                    or not isinstance(shift, str) or shift not in SHIFTS):
+                raise ValueError('調整指定の日付と勤務を確認してください。')
+            normalized[int(day)] = shift
+        p['adjustments'][sid] = normalized
     for sid, values in p['locked'].items():
         if not isinstance(values, dict):
             raise ValueError(f'{sid}: locked must map period day to shift.')
