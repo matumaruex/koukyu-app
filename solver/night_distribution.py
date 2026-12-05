@@ -185,7 +185,7 @@ def polish(p, rows, deadline, accept):
     staff = eligible(p)
     if len(staff) < 2:
         return rows
-    protected = {sid: set(p['requests'].get(sid, ())) | set(p['shiftRequests'].get(sid, {})) | set(p['locked'].get(sid, {}))
+    protected = {sid: set(p['requests'].get(sid, ())) | set(p['shiftRequests'].get(sid, {})) | set(p['locked'].get(sid, {})) | set(p.get('adjustments', {}).get(sid, {}))
                  for sid in (st['id'] for st in staff)}
     while monotonic() < deadline:
         current = report(p, rows)
