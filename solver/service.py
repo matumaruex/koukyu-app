@@ -1,5 +1,6 @@
 """ローカル・公開環境で同じ入力検査を通す。個人名や表をログに記録しない。"""
 import time
+from .period_balance import severe_staff
 from .engine import SEARCH_WORKERS, solve
 from .input_data import OVERTIME_MONTHLY_LIMIT, normalize
 from .validator import fixed_gap_conflicts, validate
@@ -120,6 +121,10 @@ def dispatch(payload, *, _deadline=None):
         if not quality_first and adaptive:
             rule.update(min_seconds=min(ADAPTIVE_MIN_SECONDS, seconds), after_first=min(ADAPTIVE_AFTER_FIRST, seconds))
     # 追加改善の起点は検査済みの表。再計算で許容件数を積み増さない。
+    previous_severe = p.pop('periodSevereReference', None)
+    if 'periodSevereReference' in raw:
+        raw = dict(raw)
+        raw.pop('periodSevereReference')
     if (rule.get('improvement_pass') and p.get('periodBalance') and p['nightGapSpacing']
             and p['overtimeSpacing'] and initial) and not any(
             e['code'] == 'structure' for e in validate(raw, initial)):
@@ -128,6 +133,11 @@ def dispatch(payload, *, _deadline=None):
         reference = unmet if previous is None else min(unmet, previous)
         raw = dict(raw, periodPreferenceReference=reference)
         p['periodPreferenceReference'] = reference
+        if p.get('periodPreferenceTrade'):
+            # 未達の基準が下がった時だけ、新しい比較元の偏り人数を記録する。
+            if previous is None or previous_severe is None or unmet < previous:
+                previous_severe = severe_staff(p, initial)
+            p['periodSevereReference'] = raw['periodSevereReference'] = previous_severe
     elif 'periodPreferenceReference' in raw:
         raw = {key: value for key, value in raw.items() if key != 'periodPreferenceReference'}
         p.pop('periodPreferenceReference', None)

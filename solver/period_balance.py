@@ -39,6 +39,56 @@ def build(model, days, x, staff_by_shift):
     return WEIGHT * sum(terms)
 
 
+def eligible_shifts(st):
+    if st['type'] != 'part':
+        if st['nightShiftType'] != 'none':
+            yield 'night'
+        if st['canOvertime']:
+            yield 'overtime'
+
+
+def severe_staff(p, rows):
+    """2区間・3区間のどちらかで回数差3以上。夜勤と残業で同じ人を二重に数えない。"""
+    def severe(st):
+        row = rows[st['id']]
+        for shift in eligible_shifts(st):
+            for parts in (2, 3):
+                counts = [sum(row.get(str(d + 1), row.get(d + 1)) == shift for d in block)
+                          for block in sections(p['days'], parts)]
+                if max(counts) - min(counts) >= 3:
+                    return True
+        return False
+    return sum(severe(st) for st in p['staff'])
+
+
+def extra_misses_allowed(baseline, current):
+    return 2 if baseline is not None and current is not None and current <= baseline - 2 else 1
+
+
+def constrain_misses(model, p, x, misses, target_count):
+    reference = p['periodPreferenceReference']
+    baseline = p['periodSevereReference']
+    if baseline < 2 or target_count <= reference + 1:
+        model.add(misses <= reference + 1)
+        return
+    model.add(misses <= reference + 2)
+    extra = model.new_bool_var('second_extra_miss')
+    model.add(misses <= reference + 1).only_enforce_if(extra.Not())
+    severe = []
+    for st in p['staff']:
+        shifts = tuple(eligible_shifts(st))
+        if not shifts:
+            continue
+        flag = model.new_bool_var('')
+        severe.append(flag)
+        for shift in shifts:
+            for parts in (2, 3):
+                counts = [sum(x[st['id'], d, shift] for d in block) for block in sections(p['days'], parts)]
+                for a, b in combinations(counts, 2):
+                    model.add_linear_constraint(a - b, -2, 2).only_enforce_if([extra, flag.Not()])
+    model.add(sum(severe) <= baseline - 2).only_enforce_if(extra)
+
+
 def refine_requests(model, p, x, rows, surplus, misses, new_solver, extract, seconds):
     """各人の月間回数を保ったまま、夜勤後の希望と月内配分を一緒に探す。"""
     from ortools.sat.python import cp_model
@@ -55,11 +105,13 @@ def refine_requests(model, p, x, rows, surplus, misses, new_solver, extract, sec
             if kind in kinds and counts[kind]:
                 kinds[kind].append(sid)
     local.add(surplus <= baseline['surplusTotal'])
-    local.add(misses <= p['periodPreferenceReference'] + 1)
+    # 条件付きの上限は元モデルから引き継ぐ。旧方式は1件まで。
+    if p.get('periodSevereReference') is None:
+        local.add(misses <= p['periodPreferenceReference'] + 1)
     cost = build(local, days, x, kinds)
     local.add(cost < WEIGHT * baseline['periodBalancePenalty'])
     # まず分散を良くし、同じ点なら夜勤明けに続く希望休を多くする。
-    local.minimize(cost * (p['periodPreferenceReference'] + 2) + misses)
+    local.minimize(cost * (p['periodPreferenceReference'] + 3) + misses)
     remaining = deadline - monotonic()
     if remaining > 0:
         solver = new_solver(remaining)

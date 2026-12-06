@@ -73,6 +73,11 @@ def normalize(raw):
     reference = p.get('periodPreferenceReference')
     if reference is not None and (type(reference) is not int or not 0 <= reference <= 40 * p['days']):
         raise ValueError('夜勤明け希望の比較件数を確認してください。')
+    if type(p.get('periodPreferenceTrade', False)) is not bool:
+        raise ValueError('月内配分と夜勤明け希望の設定を確認してください。')
+    severe = p.get('periodSevereReference')
+    if severe is not None and (type(severe) is not int or not 0 <= severe <= 40):
+        raise ValueError('月内配分の比較人数を確認してください。')
     p.setdefault('overtimeGapTiers', False)
     if type(p['overtimeGapTiers']) is not bool:
         raise ValueError('残業間隔の設定を確認してください。')

@@ -231,6 +231,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     reference = p.get('periodPreferenceReference') if p.get('periodBalance') else None
     if reference is not None:
         overtime_policy += f'+pref-{reference}'
+    severe_reference = p.get('periodSevereReference') if p.get('periodPreferenceTrade') and reference is not None else None
+    if p.get('periodPreferenceTrade'):
+        overtime_policy = (overtime_policy or '') + f'+trade-{severe_reference}'
     if resume is not None and resume.get('overtimeDistributionPolicy') != overtime_policy:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
     if resume is not None and resume.get('nightConsecutivePolicy') != ('exclude-night-1' if p['excludeNightFromConsecutive'] else None):
@@ -796,14 +799,22 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         model.add(min_extra >= preserved_extra)
     missed_count = sum(preference_misses)
     preference_cost = missed_count
-    if reference is not None:
+    if severe_reference is not None and not relax_wishes:
+        period_balance.constrain_misses(model, p, x, missed_count, len(preference_misses))
+        preference_cost = 0
+    elif reference is not None:
         # 月全体で基準+1件までを同列にし、同じ月内配分なら未達が少ない表を採用する。
         preference_cost = model.new_int_var(0, len(preference_misses), 'preference_over_limit')
         model.add_max_equality(preference_cost, [0, missed_count - reference - 1])
     if p.get('periodBalance'):
         quality.append(missed_count)
 
-    def preference_priority(count):
+    def preference_priority(count, rows):
+        if severe_reference is not None and not relax_wishes:
+            if count <= reference + 1:
+                return 0
+            return max(0, count - reference - period_balance.extra_misses_allowed(
+                severe_reference, period_balance.severe_staff(p, rows)))
         return count if reference is None else max(0, count - reference - 1)
 
     shortage_weight = weights(p)[1]
@@ -865,7 +876,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 + balance_of(a) * balance_weight
                 + shortage * shortage_priority_weight + gaps * gap_weight
                 + cycle_excess_of(a) * cycle_weight
-                + preference_priority(len(preference_report(p, a)['unmet'])) * preference_weight
+                + preference_priority(len(preference_report(p, a)['unmet']), a) * preference_weight
                 + (metrics(p, a)['nightSpread'] if balance_nights else 0))
 
     initial_priority = priority_of(initial_assignments) if initial_metric is not None else None
@@ -1266,9 +1277,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             break
         refined = polish(p, assignments, budget)
         elapsed += time.monotonic() - started
+        if severe_reference is not None and refined is not assignments and preference_priority(
+                len(preference_report(p, refined)['unmet']), refined):
+            refined = assignments
         if p['overtimeGapTiers'] and refined is not assignments:
             violates_gap = any(e['code'].startswith('overtime_gap_') for e in validate(raw, refined))
-            over_preference_limit = (reference is not None and
+            over_preference_limit = (severe_reference is None and reference is not None and
                                      len(preference_report(p, refined)['unmet']) >
                                      max(reference + 1, len(preference_report(p, assignments)['unmet'])))
             if violates_gap or over_preference_limit or (quality_first and rank_of(refined) >= rank_of(assignments)):
@@ -1280,7 +1294,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         started = time.monotonic()
         deadline = started + night_seconds if _deadline is None else min(started + night_seconds, _deadline)
         if started < deadline:
-            assignments = _polish_nights(raw, p, assignments, deadline, allow_staffing_shortfall, permitted_shortfall)
+            polished = _polish_nights(raw, p, assignments, deadline, allow_staffing_shortfall, permitted_shortfall)
+            if severe_reference is None or polished is assignments or not preference_priority(
+                    len(preference_report(p, polished)['unmet']), polished):
+                assignments = polished
             elapsed += time.monotonic() - started
     result['seconds'] = round(elapsed, 3)
     if p['nightGapSpacing'] and assignments != before_polish:
@@ -1305,7 +1322,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if result['timing']['reason'] == 'completed' and elapsed >= requested_seconds - 0.1:
         result['timing']['reason'] = 'time_limit'
     preferences = preference_report(p, assignments)
-    if has_priority and not keep_previous and preference_priority(len(preferences['unmet'])) != (priority_value // preference_weight) % (len(preference_misses) + 1):
+    actual_preference_cost = preference_priority(len(preferences['unmet']), assignments)
+    if severe_reference is not None and not relax_wishes and actual_preference_cost:
+        return {'status': 'VALIDATION_FAILED', 'errors': ['夜勤後の希望休と月内配分が追加改善の許容範囲を超えました。']}
+    if has_priority and not keep_previous and actual_preference_cost != (priority_value // preference_weight) % (len(preference_misses) + 1):
         return {'status': 'VALIDATION_FAILED', 'errors': ['希望休の確認結果が計算と一致しません。']}
     preferences['minimumUnmetProven'] = bool(not preferences['unmet'] or (reference is None and priority_proven))
     result['nightRestPreferences'] = preferences
@@ -1498,7 +1518,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                             + result.get('staffingShortfallTotal', 0) * shortage_priority_weight
                             + result.get('nightShortfallTotal', 0) * gap_weight
                             + result.get('overtimeCycleExcess', 0) * cycle_weight
-                            + preference_priority(len(preferences['unmet'])) * preference_weight
+                            + preference_priority(len(preferences['unmet']), assignments) * preference_weight
                             + (result['allocation']['nightSpread'] if balance_nights else 0))
             old_score = (initial_priority, old_quality)
             new_score = (new_priority, result['objective'])

@@ -45,17 +45,21 @@ class PeriodBalanceTests(unittest.TestCase):
         from solver.tests.test_background_parity import night_gap_tables
 
         raw, rows, _, _ = night_gap_tables()
-        raw.update(periodBalance=True, requests={'A': [6, 12, 18, 24]})
+        raw.update(periodBalance=True, periodPreferenceTrade=True, requests={'A': [6, 12, 18, 24]})
         baseline = len(report(normalize(raw), rows)['unmet'])
         self.assertGreater(baseline, 1)
         payload = dict(input=raw, qualityFirst=True, improvementPass=True, initialAssignments=rows)
         with patch('solver.service.solve', return_value={'status': 'UNKNOWN'}) as solve:
             dispatch(payload)
             self.assertEqual(solve.call_args.args[0]['periodPreferenceReference'], baseline)
+            self.assertIn('periodSevereReference', solve.call_args.args[0])
             raw['periodPreferenceReference'] = baseline - 1
+            raw['periodSevereReference'] = 3
             dispatch(payload)
             self.assertEqual(solve.call_args.args[0]['periodPreferenceReference'], baseline - 1)
+            self.assertEqual(solve.call_args.args[0]['periodSevereReference'], 3)
             dispatch(dict(payload, improvementPass=False))
+            self.assertNotIn('periodSevereReference', solve.call_args.args[0])
             self.assertNotIn('periodPreferenceReference', solve.call_args.args[0])
 
     def test_monthly_budget_is_shared_by_all_staff_and_matches_browser(self):
@@ -78,6 +82,44 @@ class PeriodBalanceTests(unittest.TestCase):
         js = "console.log(JSON.stringify(JSON.parse(process.argv[1]).map(r => require('./public/creation-workflow.js').rank(r))))"
         browser = subprocess.check_output(['node', '-e', js, json.dumps(cases)], cwd=Path(__file__).resolve().parents[2])
         self.assertEqual(scores, json.loads(browser))
+
+    def test_second_miss_requires_two_fewer_distinct_severely_uneven_staff(self):
+        from pathlib import Path
+        import json
+        import subprocess
+        from solver.background_normal import rank
+        from solver.period_balance import constrain_misses, severe_staff
+
+        staff = [{'id': sid, 'type': 'full', 'canOvertime': True, 'nightShiftType': 'all'}
+                 for sid in ('a', 'b', 'c')]
+        p = dict(days=30, staff=staff, periodPreferenceReference=7, periodSevereReference=3)
+        cases = []
+        for severe_count, misses, allowed in [(3, 8, True), (2, 9, False), (1, 9, True),
+                                              (0, 10, False), (1, 8, True)]:
+            rows = {}
+            for i, st in enumerate(staff):
+                # 同じ職員の夜勤と残業の両方が偏る。同じ人は1人と数える。
+                dates = (1, 4, 8) if i < severe_count else (1, 12, 22)
+                rows[st['id']] = {str(d): 'night' if d in dates else 'overtime' if d-1 in dates else 'off'
+                                  for d in range(1, 31)}
+            self.assertEqual(severe_staff(p, rows), severe_count)
+            model = cp_model.CpModel()
+            x = {(sid, d, k): int(row[str(d+1)] == k) for sid,row in rows.items()
+                 for d in range(30) for k in ('night','overtime')}
+            constrain_misses(model, p, x, model.new_constant(misses), 12)
+            self.assertEqual(cp_model.CpSolver().solve(model), cp_model.OPTIMAL if allowed else cp_model.INFEASIBLE)
+            cases.append({'allocation': {'periodSevereReference': 3, 'periodSevereStaff': severe_count,
+                                         'periodPreferenceReference': 7, 'periodBalanceProfile': [severe_count],
+                                         'overtimeSpacingProfile': [0]},
+                          'nightRestPreferences': {'unmet': [{}] * misses}})
+        ranks = [rank(r) for r in cases]
+        self.assertLess(ranks[2], ranks[0])
+        self.assertLess(ranks[0], ranks[1])
+        self.assertLess(ranks[0], ranks[3])
+        self.assertLess(ranks[4], ranks[2])
+        js = "console.log(JSON.stringify(JSON.parse(process.argv[1]).map(require('./public/creation-workflow.js').rank)))"
+        self.assertEqual(json.loads(subprocess.check_output(['node', '-e', js, json.dumps(cases)],
+                                                            cwd=Path(__file__).resolve().parents[2])), ranks)
 
     def test_polish_improves_two_staff_without_changing_shift_totals(self):
         from collections import Counter

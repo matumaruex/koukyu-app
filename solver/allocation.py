@@ -186,6 +186,10 @@ def metrics(p, assignments):
         spacing['fourOvertimePairs'] = four
     if p.get('periodBalance'):
         spacing['periodBalanceProfile'], spacing['periodBalancePenalty'] = period_balance.profile(p, assignments)
+        if p.get('periodPreferenceTrade'):
+            spacing['periodSevereStaff'] = period_balance.severe_staff(p, assignments)
+            if p.get('periodSevereReference') is not None:
+                spacing['periodSevereReference'] = p['periodSevereReference']
         reference = p.get('periodPreferenceReference')
         if reference is not None:
             spacing['periodPreferenceReference'] = reference
