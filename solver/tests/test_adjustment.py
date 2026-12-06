@@ -66,6 +66,34 @@ class AdjustmentTests(unittest.TestCase):
         self.assertNotEqual(polish_overtime(normalize(raw), overtime, 1), overtime)
         self.assertEqual(polish_overtime(normalize(dict(raw, adjustments=overtime)), overtime, 1), overtime)
 
+    def test_existing_exception_is_limited_to_original_staff_and_unchanged_rule(self):
+        raw, rows = fixture()
+        raw.pop('maxConsecutiveOff')
+        raw['staff'].append(dict(id='part', type='part', monthlyDaysOff=29, fixedDaysOff=True,
+                                 nightShiftType='none', avoidIsolatedWork=True, startTime='10:00', endTime='14:00'))
+        rows['part'] = {str(d): 'part' if d == 5 else 'off' for d in range(1, 31)}
+        raw['locked'] = {'part': dict(rows['part'])}
+        req = dict(action='adjust', input=raw, previousInput=deepcopy(raw), baseAssignments=rows,
+                   adjustments={'s03': {'1': 'late'}}, seconds=5)
+        result = dispatch(req)
+        self.assertIn('assignments', result, result)
+        self.assertEqual([(e['staff'], e['code']) for e in result['retainedExceptions']], [('part','isolated_work')])
+        req['previousInput']['staff'][-1]['avoidIsolatedWork'] = False
+        rejected = dispatch(req)
+        self.assertEqual(rejected['status'], 'INFEASIBLE')
+        self.assertTrue(rejected['conflictGroups'])
+
+    def test_changed_exact_count_takes_priority_over_old_count(self):
+        raw, rows = fixture()
+        st = next(st for st in raw['staff'] if st['id'] == 's03')
+        st['canOvertime'] = True
+        previous = deepcopy(raw)
+        st['overtimeExact'] = 1
+        result = dispatch(dict(action='adjust', input=raw, previousInput=previous, baseAssignments=rows,
+                               adjustments={'s03': {'1': 'overtime'}}, seconds=5))
+        self.assertIn('assignments', result, result)
+        self.assertEqual(list(result['assignments']['s03'].values()).count('overtime'), 1)
+
     def test_minimal_change_and_original_wishes_preserved(self):
         raw, rows = fixture(); original = deepcopy(raw)
         for targets, count in [({'s03': {'1': 'late'}}, 2), ({'s03': {'1': 'off'}}, 4)]:

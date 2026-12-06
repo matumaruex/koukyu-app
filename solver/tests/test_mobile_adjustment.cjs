@@ -8,7 +8,10 @@ function response(p){if(p.action==='validate')return {status:'VALID',boundaryCom
 const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:h.values.get('koukyu_v4_work')}});
 (async()=>{
  const h=setup({response:async p=>response(p)});assert(h.nodes.view.text.includes('指定して調整する'));
+ h.eval('schedule().adjustmentOrigin=inputData().signature');
  h.ctx.storeAdjustment('a',1,'late');await h.ctx.runAdjustment();
+ assert.equal(h.calls.at(-1).previousInput.staff[0].id,'s0');
+ assert.equal(reopen(h).get('schedule().adjustmentOrigin'),h.get('schedule().adjustmentOrigin'));
  assert.deepEqual(h.get('schedule().assignments'),rows);assert.deepEqual(h.get('schedule().requests'),{a:[7]});
  assert(h.nodes['dialog-body'].text.includes('夜勤回数の差：0 → 1'));assert(h.nodes['dialog-body'].text.includes('自動調整'));
  assert.deepEqual(h.calls.at(-1).adjustments,{s0:{'1':'late'}});assert.deepEqual(h.calls.at(-1).input.requests.s0,[7]);
@@ -23,6 +26,10 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  // 条件が変わった後の候補は採用しない。
  const stale=setup({response:async p=>response(p)});stale.ctx.storeAdjustment('a',1,'late');await stale.ctx.runAdjustment();stale.eval('schedule().requests.a.push(8)');await stale.click('この候補を採用する');assert.deepEqual(stale.get('schedule().assignments'),rows);
  for(const status of ['UNKNOWN','INFEASIBLE','CONFLICT']){const f=setup({response:async()=>({status})});f.ctx.storeAdjustment('a',1,'late');await f.ctx.runAdjustment();assert.deepEqual(f.get('schedule().assignments'),rows);assert(!f.nodes['dialog-body'].text.includes('この候補を採用する'));}
+ const why=setup({response:async()=>({status:'INFEASIBLE',conflictGroups:['職員1の2026-10-17までの連勤上限2日','2026-10-16 07:00の必要人数4人']})});
+ why.ctx.storeAdjustment('a',2,'late');await why.ctx.runAdjustment();
+ assert(why.nodes['dialog-body'].text.includes('架空Aの10月17日（土）までの連勤上限2日'));
+ assert(why.nodes['dialog-body'].text.includes('07:00の必要人数4人'));
  let finish;const c=setup({response:()=>new Promise(resolve=>finish=resolve)});c.ctx.storeAdjustment('a',1,'late');const task=c.ctx.runAdjustment();await new Promise(setImmediate);c.ctx.cancelGeneration();finish(response({}));await task;assert.deepEqual(c.get('schedule().assignments'),rows);
  console.log('adjustment UI passed: preview, decline, accept, reload, backup, repeated targets, failed save, stale candidate, errors and cancel');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -180,7 +180,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_limits=None):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -297,6 +297,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     holiday_plan = _holiday_plan.bind(model, p) if _holiday_plan is not None else None
     n = p['days']
     x = {}
+    limits = _repair_limits or Counter()
     assumptions = {}
     groups = {}
 
@@ -376,6 +377,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         nt = st['nightShiftType']
         limit = st['maxConsecutive'] or 3
         extensions = []
+        repair_over = []
+        repair_opposite = []
+        rest_start, streak_start, isolated_start = len(rest_forbidden), len(rest_streaks), len(isolated)
         overs = []
         eligible_extensions = []
         # 前期末ですでに＋1に達した連勤には、今期分の許可を使えない。
@@ -397,11 +401,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     allowed.remove('late')
                 elif st['dayShiftType'] == 'late':
                     allowed.remove('early')
-                if flexible:
+                if flexible or limits[sid, 'day_shift_eligibility']:
                     # 逆の日勤は入れられるが、1日ごとに中間ルールの違反として数える。
                     opposite = 'late' if st['dayShiftType'] == 'early' else 'early'
                     allowed.add(opposite)
                     rule_violations.append(x[sid, d, opposite])
+                    repair_opposite.append(x[sid, d, opposite])
                 if st['canOvertime']:
                     allowed.add('overtime')
                 if nt == 'all' or (nt == 'weekday' and dt.weekday() < 4):
@@ -461,7 +466,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                      {'kind': 'shiftRequest', 'staff': sid, 'day': d + 1, 'shift': requested})
             adjusted = p['adjustments'].get(sid, {}).get(d + 1)
             if adjusted is not None:
-                required(x[sid, d, adjusted] == 1, sid + '_adjustment', label + 'の調整指定')
+                required(x[sid, d, adjusted] == 1, f'{sid}_adjustment_{d}' if _repair_reference is not None else sid + '_adjustment', label + (f'の{dt}の調整指定' if _repair_reference is not None else 'の調整指定'))
             locked = p['locked'].get(sid, {}).get(d + 1)
             if locked is not None:
                 wish(x[sid, d, locked] == 1, sid + '_locked', label + 'の固定済み勤務',
@@ -477,6 +482,16 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     extension = model.new_bool_var(f'{sid}_eligible_extension_{d}')
                     model.add(window - working(sid, d - limit - 1) >= limit + 1).only_enforce_if(extension)
                     eligible_extensions.append(extension)
+            elif limits[sid, 'consecutive'] or limits[sid, 'consecutive_plus_one']:
+                maximum = limit + int(st['allowConsecutivePlus1'])
+                long_window = sum(working(sid,t) for t in range(d-maximum,d+1))
+                over = model.new_bool_var('')
+                model.add(long_window <= maximum).only_enforce_if(over.Not())
+                repair_over.append(over)
+                if st['allowConsecutivePlus1']:
+                    start = model.new_bool_var('')
+                    model.add(window - working(sid,d-limit-1) <= limit).only_enforce_if(start.Not())
+                    extensions.append(start)
             elif st['allowConsecutivePlus1']:
                 extra = model.new_bool_var(f'{sid}_extension_{d}')
                 model.add(window == limit + 1).only_enforce_if(extra)
@@ -484,9 +499,13 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 extensions.append(extra)
                 required(sum(working(sid, t) for t in range(d - limit - 1, d + 1)) <= limit + 1, sid + '_consecutive', label + 'の連勤上限（+1は月1回）')
             else:
-                required(window <= limit, sid + '_consecutive', label + 'の連勤上限')
+                required(window <= limit, f'{sid}_consecutive_{d}' if _repair_reference is not None else sid + '_consecutive', label + (f'の{dt}までの連勤上限{limit}日' if _repair_reference is not None else 'の連勤上限'))
+        if repair_opposite and _repair_reference is not None:
+            required(sum(repair_opposite) <= limits[sid, 'day_shift_eligibility'], sid+'_repair_shift', label+'の日勤の種類の例外上限')
+        if repair_over:
+            required(sum(repair_over) <= limits[sid, 'consecutive'], sid+'_repair_run', label+'の連勤例外の上限')
         if extensions:
-            required(sum(extensions) <= 1, sid + '_consecutive', label + 'の連勤上限（+1は月1回）')
+            required(sum(extensions) <= 1 + limits[sid, 'consecutive_plus_one'], sid + '_consecutive', label + 'の連勤上限（+1は月1回）')
         if overs:
             if st['allowConsecutivePlus1']:
                 # ＋1を許可した人は、上限を1日超える分を月1回まで違反に数えない。
@@ -560,6 +579,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 model.add(single <= worked)
                 model.add(single <= x[sid, d + 1, 'off'])
                 isolated.append(single)
+        if _repair_reference is not None:
+            for code, terms, name in [('no_consecutive_rest', rest_forbidden[rest_start:], '連休なし'),
+                                      ('rest_streak', rest_streaks[streak_start:], '3連休まで'),
+                                      ('isolated_work', isolated[isolated_start:], '単独出勤を避ける')]:
+                if terms:
+                    required(sum(terms) <= limits[sid, code], sid+'_'+code, label+'の「'+name+'」の例外上限')
         if _holiday_actual_off is not None:
             model.add(off >= _holiday_actual_off[sid])
         ot = sum(x[sid, d, 'overtime'] for d in range(n))
@@ -571,7 +596,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             target = p.get('plannedOvertime', {}).get(sid, st.get('overtimeExact'))
             if type(target) is not int or not 0 <= target <= 6:
                 return {'status': 'INVALID_INPUT', 'errors': ['残業配分を決めてから配置してください。']}
-            model.add(ot == target)
+            if _repair_reference is None:
+                model.add(ot == target)
+            elif st.get('overtimeExact') is None:
+                required(ot == target, sid + '_repair_ot_count', label + f'の残業を月{target}回に保つ')
             flags = [x[sid, d, 'overtime'] for d in range(n)]
             quality.extend(overtime_spacing.gap_terms(model, p['history'][sid], flags, target,
                            lambda expr, key, detail: required(expr, sid + '_ot_' + key, label + 'の' + detail)))
@@ -736,12 +764,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         model.add(max_extra == 0)
         model.add(min_extra == 0)
     required(max_extra - min_extra <= p['maxExtraOffSpread'], 'fairness', f'余分な公休の差は{p["maxExtraOffSpread"]}日以内')
-    if rest_forbidden and not relax_wishes and (not allow_rule_exceptions or holiday_plan is not None):
+    if _repair_reference is None and rest_forbidden and not relax_wishes and (not allow_rule_exceptions or holiday_plan is not None):
         # 厳密な作成とおまかせでは、連休なしは必ず守る条件。
         required(sum(rest_forbidden) == 0, 'no_consecutive_rest', '連休なしの職員に連休を作らない')
-    if isolated and not relax_wishes and not allow_rule_exceptions:
+    if _repair_reference is None and isolated and not relax_wishes and not allow_rule_exceptions:
         required(sum(isolated) == 0, 'isolated_work', '公休に挟まれた1日だけの出勤を作らない')
-    if rest_streaks and not relax_wishes and not allow_rule_exceptions:
+    if _repair_reference is None and rest_streaks and not relax_wishes and not allow_rule_exceptions:
         required(sum(rest_streaks) == 0, 'rest_streak', '希望休だけの並びを除き、公休は3連休まで')
     rest_spread_excess = None
     if len(rest_counts) >= 2:
@@ -755,14 +783,22 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         model.add_max_equality(rest_spread_excess, [0, rest_gap])
         if not allow_rule_exceptions:
             # 厳密な作成では必ず守る条件。
-            required(rest_spread_excess == 0, 'rest_balance', '連休の設定をした人どうしの連休の回数の差は1回以内')
+            required(rest_spread_excess <= limits[None, 'rest_balance'], 'rest_balance', '連休の設定をした人どうしの連休の回数の差は1回以内')
     if night_excess and not relax_wishes and not allow_rule_exceptions:
         # 厳密な作成では、夜勤の端数は必ず優先する人へ（避けられない分を除く）。
-        required(sum(night_excess) <= remainder_plan['allowance'], 'night_remainder', '夜勤の端数は優先する人へ')
+        allowance = remainder_plan['allowance']
+        if _repair_reference is not None and any(limits[sid, 'night_remainder'] for sid in remainder_plan['fair']):
+            # 許容端数の範囲内なら誰が担当してもよい。超える場合だけ各人の以前の件数を適用。
+            extra = model.new_bool_var('')
+            model.add(sum(night_excess) <= allowance).only_enforce_if(extra.Not())
+            for sid, over in zip(remainder_plan['fair'], night_excess):
+                model.add(over <= limits[sid, 'night_remainder']).only_enforce_if(extra)
+            allowance = max(allowance, sum(limits[sid, 'night_remainder'] for sid in remainder_plan['fair']))
+        required(sum(night_excess) <= allowance, 'night_remainder', '夜勤の端数は優先する人へ')
     if _repair_reference is not None:
         # 通常の配置評価・仕上げを通さず、変更数の評価と独立検査で返す。
         from .adjustment import finish_model
-        return finish_model(model, p, x, raw, _repair_reference, requested_seconds, seed, _deadline)
+        return finish_model(model, p, x, raw, _repair_reference, requested_seconds, seed, _deadline, limits, assumptions)
     if relax_wishes:
         if _deadline is not None:
             seconds = max(.000001, min(seconds, _deadline - time.monotonic() - .15))
