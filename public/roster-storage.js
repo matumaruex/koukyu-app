@@ -17,7 +17,7 @@ const RosterStorage=(()=>{
   }
   function clearResult(schedule){
     schedule.assignments={};
-    for(const field of ['workSnapshot','meta','previous','workSignature','nightGapSpacing','retryLong','selectedQuota','autoDetails','autoReason','autoReferenceActualOff','creationMode'])delete schedule[field];
+    for(const field of ['workSnapshot','meta','previous','workSignature','adjustmentOrigin','nightGapSpacing','retryLong','selectedQuota','autoDetails','autoReason','autoReferenceActualOff','creationMode'])delete schedule[field];
   }
   function persisted(data){
     const out=copy(data);out.schemaVersion=4;out.savedTables??=[];

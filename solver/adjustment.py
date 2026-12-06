@@ -2,9 +2,10 @@
 import math
 import time
 from copy import deepcopy
+from collections import Counter
 from ortools.sat.python import cp_model
 from .input_data import normalize, SHIFTS
-from .validator import validate
+from .validator import validate, is_rule_exception
 from .allocation import metrics
 from .night_distribution import report as night_report
 from .night_preferences import report as preference_report
@@ -22,6 +23,51 @@ def balance(p, rows):
             'abDistribution': ab_penalty(p, rows),
             'overtimeCrowding': m.get('overtimeCrowding', 0),
             'overtimeBalance': m.get('overtimeBalance', 0)}
+
+
+RULE_FIELDS = {
+    'consecutive': ('maxConsecutive', 'allowConsecutivePlus1', 'excludeNightFromConsecutive'),
+    'consecutive_plus_one': ('maxConsecutive', 'allowConsecutivePlus1', 'excludeNightFromConsecutive'),
+    'day_shift_eligibility': ('dayShiftType', 'dayShiftFlexible'),
+    'no_consecutive_rest': ('noConsecutiveRest',),
+    'isolated_work': ('avoidIsolatedWork',),
+    'rest_streak': (),
+    'rest_balance': ('minConsecutiveRest',),
+    'night_remainder': ('nightRemainderPriority', 'nightShiftType', 'type'),
+}
+
+
+def exception_counts(p, errors):
+    counts = Counter()
+    for error in errors:
+        if is_rule_exception(p, error):
+            counts[error.get('staff'), error['code']] += error.get('count', 1)
+    return counts
+
+
+def existing_limits(previous, raw, before):
+    if not isinstance(previous, dict):
+        return Counter()
+    try:
+        old = normalize(previous)
+    except (ValueError, TypeError, KeyError):
+        return Counter()
+    new = normalize(raw)
+    old_staff = {st['id']: st for st in old['staff']}
+    new_staff = {st['id']: st for st in new['staff']}
+    if old_staff.keys() != new_staff.keys() or old['start'] != new['start']:
+        return Counter()
+    available = exception_counts(old, validate(previous, before)) & exception_counts(new, validate(raw, before))
+    for sid, code in list(available):
+        shared = code in ('rest_balance', 'night_remainder')
+        fields = RULE_FIELDS[code]
+        if any(old_staff[i][k] != new_staff[i][k] for i in (new_staff if shared else [sid]) for k in fields):
+            del available[sid, code]
+        elif (code == 'rest_streak' and old['maxConsecutiveOff'] != new['maxConsecutiveOff']
+              or code == 'rest_balance' and (old['restCountBalance'] != new['restCountBalance']
+                                              or old['fairnessExcludedStaff'] != new['fairnessExcludedStaff'])):
+            del available[sid, code]
+    return available
 
 
 def adjust(payload, *, _deadline=None):
@@ -61,10 +107,11 @@ def adjust(payload, *, _deadline=None):
                 st['id']: st['overtimeExact'] if st.get('overtimeExact') is not None else
                 list(before[st['id']].values()).count('overtime')
                 for st in p['staff'] if st['type'] != 'part' and st['canOvertime']}
+        limits = existing_limits(payload.get('previousInput'), raw, before)
         deadline = min(_deadline or float('inf'), started + seconds)
         from .engine import solve
         result = solve(raw, seconds=max(.000001, deadline - time.monotonic()), seed=seed,
-                       optimize=False, _deadline=deadline, _repair_reference=before)
+                       optimize=False, _deadline=deadline, _repair_reference=before, _repair_limits=limits)
         result['seconds'] = round(time.monotonic() - started, 3)
         result['adjustmentPolicy'] = POLICY
         result['preservedOvertimeCounts'] = bool(p['overtimeGapTiers'])
@@ -73,7 +120,7 @@ def adjust(payload, *, _deadline=None):
         return {'status': 'INVALID_INPUT', 'errors': [str(exc)]}
 
 
-def finish_model(model, p, x, raw, before, seconds, seed, deadline):
+def finish_model(model, p, x, raw, before, seconds, seed, deadline, limits, labels):
     change_count = sum(1 - x[sid, int(day) - 1, shift]
                        for sid, row in before.items() for day, shift in row.items())
     model.minimize(change_count)
@@ -88,15 +135,25 @@ def finish_model(model, p, x, raw, before, seconds, seed, deadline):
     result = {'status': solver.status_name(status), 'boundaryComplete': p['boundaryComplete'],
               'historyVerification': p['historyVerification']}
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if status == cp_model.INFEASIBLE:
+            core = solver.sufficient_assumptions_for_infeasibility()
+            remaining = deadline - time.monotonic() if deadline else 0
+            if remaining > .05:
+                model.clear_objective()
+                model.clear_hints()
+                solver.parameters.max_time_in_seconds = min(3, remaining)
+                if solver.solve(model) == cp_model.INFEASIBLE:
+                    core = solver.sufficient_assumptions_for_infeasibility()
+            result['conflictGroups'] = [labels[i] for i in core if i in labels]
         return result
     rows = {st['id']: {str(d + 1): next(k for k in SHIFTS if solver.value(x[st['id'], d, k]))
                        for d in range(p['days'])} for st in p['staff']}
     errors = validate(raw, rows)
-    if errors:
+    if (any(not is_rule_exception(p, e) for e in errors) or exception_counts(p, errors) - limits):
         return {'status': 'VALIDATION_FAILED', 'validationErrors': errors}
     differences = [{'staff': sid, 'day': int(day), 'before': shift, 'after': rows[sid][day],
                     'specified': int(day) in p['adjustments'].get(sid, {})}
                    for sid, row in before.items() for day, shift in row.items() if shift != rows[sid][day]]
     return {**result, 'assignments': rows, 'differences': differences, 'changeCount': len(differences),
             'minimumChangesProven': status == cp_model.OPTIMAL,
-            'balanceBefore': balance(p, before), 'balanceAfter': balance(p, rows)}
+            'retainedExceptions': errors, 'balanceBefore': balance(p, before), 'balanceAfter': balance(p, rows)}
