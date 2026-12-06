@@ -1,9 +1,10 @@
 """通常作成を端末から切り離して進めるための検証用ロジック。"""
 
 from time import monotonic
+from .period_balance import extra_misses_allowed
 
 
-def allocation_rank(m):
+def allocation_rank(m, preference_misses=0):
     ot = m.get('overtimeTotal') or 0
     balance = m.get('overtimeBalance') if m.get('overtimeBalance') is not None else (m.get('overtimeSpread') or 0)
     surplus = m.get('surplusTotal') or 0
@@ -13,6 +14,9 @@ def allocation_rank(m):
         values.append(m.get('extraOffSpread') or 0)
         if 'fourOvertimePairs' in m:
             values.append(m['fourOvertimePairs'])
+        if 'periodBalanceProfile' in m:
+            values.extend(m['periodBalanceProfile'])
+            values.append(preference_misses)
         if 'overtimeCrowding' in m:
             values.extend([m['overtimeSpanDeficit'], m['overtimeCrowding']])
         values.extend(m['overtimeSpacingProfile'])
@@ -30,16 +34,24 @@ def allocation_rank(m):
     return values
 
 
-def rank(r):
+def rank(r, reference=None, severe_reference=None):
     m = r.get('allocation') or {}
+    unmet = len((r.get('nightRestPreferences') or {}).get('unmet') or [])
+    if reference is None:
+        reference = m.get('periodPreferenceReference')
+    if severe_reference is None:
+        severe_reference = m.get('periodSevereReference')
+    allowed = extra_misses_allowed(severe_reference, m.get('periodSevereStaff'))
+    preference_cost = unmet if reference is None else max(0, unmet - reference - allowed)
+    trade_limit = [int(reference is not None and preference_cost > 0)] if 'periodSevereStaff' in m else []
     hard_gaps = [r.get('overtimeGapViolations', 0)] if 'fourOvertimePairs' in m else []
-    return [*hard_gaps, r.get('restExceptionCount') or 0, r.get('exceptionCount') or 0,
+    return [*trade_limit, *hard_gaps, r.get('restExceptionCount') or 0, r.get('exceptionCount') or 0,
             r.get('nightRemainderExceptions') or 0, r.get('restBalanceExceptions') or 0,
             r.get('isolatedWorkExceptions') or 0, r.get('restStreakExceptions') or 0,
             r.get('staffingShortfallTotal') or 0, r.get('nightShortfallTotal') or 0,
             r.get('overtimeCycleExcess') or 0,
-            len((r.get('nightRestPreferences') or {}).get('unmet') or []),
-            m.get('nightSpread') or 0, *allocation_rank(m)]
+            preference_cost,
+            m.get('nightSpread') or 0, *allocation_rank(m, unmet)]
 
 def proof(r):
     optimal = r.get('status') == 'OPTIMAL' or (r.get('status') == 'DRAFT' and r.get('solverStatus') == 'OPTIMAL')
@@ -49,8 +61,13 @@ def proof(r):
             bool(r.get('shortfallProvenMinimum')),
             bool((r.get('nightFairness') or {}).get('minimumSpreadProven'))]
 
+def rank_with_candidate_reference(previous, candidate):
+    allocation = candidate.get('allocation') or {}
+    return rank(previous, allocation.get('periodPreferenceReference'), allocation.get('periodSevereReference'))
+
+
 def compare(a, b):
-    a_rank, b_rank = rank(a), rank(b)
+    a_rank, b_rank = rank(a), rank_with_candidate_reference(b, a)
     for x, y in zip(a_rank, b_rank):
         if x != y: return x - y
     if len(a_rank) != len(b_rank):
@@ -103,8 +120,14 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
         improved = candidate(r) and (not best or compare(r, best) <= 0)
         if improved and best and input_data.get('nightGapSpacing') and r['assignments'] != best['assignments']:
             # 同点の別配置には切り替えず、同じ表の証明だけを引き継ぐ。
-            improved = rank(r) < rank(best)
-        if improved: best = r
+            improved = rank(r) < rank_with_candidate_reference(best, r)
+        if improved:
+            best = r
+            reference = (r.get('allocation') or {}).get('periodPreferenceReference')
+            if reference is not None:
+                input_data = dict(input_data, periodPreferenceReference=reference)
+                if 'periodSevereReference' in r['allocation']:
+                    input_data['periodSevereReference'] = r['allocation']['periodSevereReference']
         status = r.get('status')
         if status == 'WORKER_ERROR': break
         if status in ('OPTIMAL', 'INFEASIBLE', 'INVALID_INPUT', 'VALIDATION_FAILED'):
@@ -127,7 +150,11 @@ async def create_normal(input_data, initial, solve, progress=None):
         return await normal(input_data, initial, solve, progress=progress, improvement=True, compare_initial=True)
     first = await normal(input_data, None, solve, progress=progress)
     best = first['best']
-    if not best or first['error'] or best['status'] == 'OPTIMAL' or best.get('solverStatus') == 'OPTIMAL':
+    if not best or first['error']:
+        return first
+    if (best['status'] == 'OPTIMAL' or best.get('solverStatus') == 'OPTIMAL') and not (
+            (best.get('allocation') or {}).get('periodBalancePenalty') and
+            (best.get('nightRestPreferences') or {}).get('metCount', 0)):
         return first
 
     async def improving(_stage):
@@ -137,7 +164,7 @@ async def create_normal(input_data, initial, solve, progress=None):
     extra = await normal(input_data, best['assignments'], solve, progress=improving, improvement=True)
     other = extra['best']
     # 同点で勤務を動かさない。同じ勤務について新たに得た証明だけは採用できる。
-    if other and (rank(other) < rank(best) or
+    if other and (rank(other) < rank_with_candidate_reference(best, other) or
                   (other['assignments'] == best['assignments'] and compare(other, best) < 0)):
         best = other
     return {**extra, 'best': best, 'seconds': first['seconds'] + extra['seconds'],

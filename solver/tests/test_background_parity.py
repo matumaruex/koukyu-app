@@ -201,6 +201,37 @@ class BackgroundParityTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result['best'], expected)
                     self.assertEqual(result['best'][field], 0)
 
+    async def test_period_improvement_keeps_one_shared_reference_through_later_rounds(self):
+        def reply(unmet, worst, shift):
+            return {'status': 'FEASIBLE', 'seconds': 1, 'assignments': {'a': {'1': shift}},
+                    'allocation': {'periodBalanceProfile': [worst], 'overtimeSpacingProfile': [0],
+                                   'periodBalancePenalty': worst},
+                    'nightRestPreferences': {'unmet': [{}] * unmet, 'metCount': 12 - unmet},
+                    'search': {'done': True}}
+
+        first, balanced, over = reply(7, 3, 'early'), reply(9, 2, 'late'), reply(10, 1, 'off')
+        for result, severe in [(first, 3), (balanced, 1), (over, 0)]:
+            result['allocation']['periodSevereStaff'] = severe
+        first['status'] = 'OPTIMAL'
+        for r in (balanced, over):
+            r['allocation'].update(periodPreferenceReference=7, periodSevereReference=3)
+        balanced['search'] = {'continueRecommended': True}
+        replies = [first, balanced, over]
+        calls = []
+        async def solve(req):
+            calls.append(req)
+            return replies[len(calls) - 1]
+        run = await create_normal({'periodBalance': True, 'nightGapSpacing': True}, None, solve)
+        self.assertEqual(run['best'], balanced)
+        self.assertEqual(calls[2]['input']['periodPreferenceReference'], 7)
+        self.assertEqual(calls[2]['input']['periodSevereReference'], 3)
+        script = ("const flow=require('./public/creation-workflow.js'), calls=[], replies=JSON.parse(process.argv[1]);"
+                  "flow.create({input:{periodBalance:true,nightGapSpacing:true},nextSeed:()=>1,"
+                  "request:async r=>{calls.push(r);return replies[calls.length-1]}})"
+                  ".then(r=>console.log(JSON.stringify([r.best,calls[2].input.periodPreferenceReference,calls[2].input.periodSevereReference])))")
+        self.assertEqual(json.loads(subprocess.check_output(['node','-e',script,json.dumps(replies)],
+                                                           cwd=HERE.parents[1])), [balanced, 7, 3])
+
     async def test_automatic_improvement_preserves_tied_rows_and_time_budget(self):
         first = {'status': 'FEASIBLE', 'assignments': {'s0': {'1': 'early'}},
                  'allocation': {'minor': 3}, 'seconds': 60, 'search': {'done': True}}
