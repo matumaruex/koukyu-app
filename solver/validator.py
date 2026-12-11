@@ -218,12 +218,12 @@ def validate(raw, assignments):
         sunday = dt.weekday() == 6 and d not in p['dailyRequiredStaff'] and p['maxReducedSundays'] > 0
         coverage_days.append((d, counts, needs, sunday))
     # ソルバーの緩和変数を信用せず、実人数から有効な日曜の割当を再評価。
-    reduced = [row for row in coverage_days if row[3] and any(row[1][i] < row[2][i] for i in (0, 1))]
-    benefit = lambda row: sum(row[1][i] < row[2][i] for i in (0, 1))
+    reduced = [row for row in coverage_days if row[3] and any(row[1][i] < row[2][i] for i in p['sundayReductionSlots'])]
+    benefit = lambda row: sum(row[1][i] < row[2][i] for i in p['sundayReductionSlots'])
     allowed = {row[0] for row in sorted(reduced, key=lambda row: (-benefit(row), row[0]))[:p['maxReducedSundays']]}
     for d, counts, needs, sunday in coverage_days:
         for j, count in enumerate(counts):
-            need = max(0, needs[j] - 1) if d in allowed and j < 2 else needs[j]
+            need = max(0, needs[j] - 1) if d in allowed and j in p['sundayReductionSlots'] else needs[j]
             if count < need:
                 fail('coverage', day=d, detail=f'{(420, 600, 1065)[j]}: {count} < {need}')
                 errors[-1].update(time=(420, 600, 1065)[j], actual=count, required=need)

@@ -122,6 +122,11 @@ def normalize(raw):
         raise ValueError('restCountBalance must be boolean.')
     p.setdefault('requiredStaff', [4, 4, 4])
     p.setdefault('maxReducedSundays', 3)
+    slots = p.setdefault('sundayReductionSlots', [0, 1])
+    if (not isinstance(slots, list) or not slots
+            or any(type(i) is not int or i not in range(3) for i in slots)
+            or len(set(slots)) != len(slots)):
+        raise ValueError('日曜に人数を減らせる時間帯を確認してください。')
     def valid_counts(values):
         return isinstance(values, list) and len(values) == 3 and all(type(v) is int and 0 <= v <= 40 for v in values)
     if not valid_counts(p['requiredStaff']):

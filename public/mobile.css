@@ -378,3 +378,8 @@ dialog.landscape-dialog{position:fixed;inset:0;margin:0;width:100vw;width:100dvw
 .request-edit-dialog .request-calendar button.wish-excluded[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
 .request-edit-dialog .wish-excluded .request-mark{overflow-wrap:anywhere;line-height:1.2}
 .month-table td.excluded-wish .shift-mark{text-decoration:underline dotted #bf2028 2px;text-underline-offset:3px}
+
+.sunday-slots{margin:12px 0;padding:8px 12px;border:1px solid #a58a4e;border-radius:10px;min-width:0}
+.sunday-slots legend{padding:0 5px;font-weight:700}
+.sunday-slots .check{display:inline-flex;gap:5px;margin:4px 10px 4px 0;min-height:40px;align-items:center}
+.sunday-slots .muted{font-size:13px;margin:4px 0}

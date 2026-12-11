@@ -83,10 +83,10 @@ def shortage_bounds(raw):
         entries.append({'day': day, 'missing': misses, 'reducible': reducible})
     points = []
     for j in range(3):
-        benefit = sorted((int(e['missing'][j] > 0) for e in entries if e['reducible'] and j < 2), reverse=True)
+        benefit = sorted((int(e['missing'][j] > 0) for e in entries if e['reducible'] and j in p['sundayReductionSlots']), reverse=True)
         points.append(sum(e['missing'][j] for e in entries) - sum(benefit[:p['maxReducedSundays']]))
     return {'total': sum(points), 'byCheckpoint': points,
-            'days': [{'day': e['day'], 'missing': [max(0, v - int(e['reducible'] and j < 2 and p['maxReducedSundays'] > 0))
+            'days': [{'day': e['day'], 'missing': [max(0, v - int(e['reducible'] and j in p['sundayReductionSlots'] and p['maxReducedSundays'] > 0))
                                                for j, v in enumerate(e['missing'])]} for e in entries if any(e['missing'])]}
 
 
@@ -105,7 +105,7 @@ def overtime_bound(raw, shortage, *, actual_off=None, bounds=None):
             needs = p['dailyRequiredStaff'].get(day, p['requiredStaff'])
             demand += sum(needs[j] for j in pair)
             if (p['start'] + timedelta(days=day - 1)).weekday() == 6 and day not in p['dailyRequiredStaff']:
-                reductions.append(sum(int(j < 2 and needs[j] > 0) for j in pair))
+                reductions.append(sum(int(j in p['sundayReductionSlots'] and needs[j] > 0) for j in pair))
         demand -= sum(sorted(reductions, reverse=True)[:p['maxReducedSundays']])
         # 別の時刻で必ず残る不足には、許容した不足の予算を先に使う。
         available_shortage = max(0, shortage - sum(bounds['byCheckpoint'][j] for j in range(3) if j not in pair))

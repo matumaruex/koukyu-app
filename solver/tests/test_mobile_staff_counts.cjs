@@ -30,3 +30,14 @@ for(const table of tables){
 }
 assert.deepEqual(h.get('data'),before);assert.equal(h.get('inputData().signature'),signature);assert.deepEqual([...h.values],stored);assert.equal(h.calls.length,0);
 console.log('PASS: 通常・横表示・印刷・保存表の実人数のみ表示、時間帯別の集計と不足・日曜緩和判定の保持');
+
+const sun=harness(null,{current:raw});
+sun.ctx.editStaffing();
+const form=sun.nodes['dialog-body'].all('form')[0],checks=form.all('fieldset')[0].all('input');
+assert.deepEqual(checks.map(c=>c.checked),[true,true,false]);
+checks[0].checked=false;checks[1].checked=false;checks[2].checked=true;
+form.onsubmit({preventDefault(){}});
+assert.deepEqual(sun.get('inputData().p.sundayReductionSlots'),[2]);
+assert.deepEqual(sun.get('minimumNeedsAt(3)'),[4,5,2]);
+assert.deepEqual(sun.get('minimumNeedsAt(2)'),[4,5,3]);
+assert(sun.get('inputData().signature').startsWith('rules-3.119:'));

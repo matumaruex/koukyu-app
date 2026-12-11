@@ -749,7 +749,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         for j, t in enumerate((420, 600, 1065)):
             count = sum(x[st['id'], d, k] for st in p['staff'] for k in SHIFTS if covers(st, k, t))
             need = counts_required[j]
-            target = need - (relax if j < 2 and need > 0 else 0)
+            target = need - (relax if j in p['sundayReductionSlots'] and need > 0 else 0)
             surplus = model.new_int_var(0, len(p['staff']), f'surplus_{d}_{t}')
             model.add_max_equality(surplus, [0, count - need])
             surpluses.append(surplus)
@@ -760,7 +760,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 shortfall_cap += need
             else:
                 required(count >= target, f'coverage_{d}_{t}', f'{dt} {t // 60:02}:{t % 60:02}の必要人数{need}人')
-    required(sum(reduced) <= p['maxReducedSundays'], 'sundays', f'日曜の朝昼を1人減らせる日は月{p["maxReducedSundays"]}日以内')
+    required(sum(reduced) <= p['maxReducedSundays'], 'sundays', f'日曜の選択した時間帯を各1人減らせる日は月{p["maxReducedSundays"]}日以内')
     max_extra = model.new_int_var(-n, n, 'max_extra_off')
     min_extra = model.new_int_var(-n, n, 'min_extra_off')
     if compared_extra_off:

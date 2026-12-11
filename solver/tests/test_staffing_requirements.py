@@ -55,10 +55,26 @@ class StaffingRequirementTests(unittest.TestCase):
         errors = validate(raw, table)
         self.assertTrue(any(e['code'] == 'coverage' and e['day'] == sunday for e in errors))
 
+    def test_sunday_slots_share_one_day(self):
+        from datetime import timedelta
+        p = normalize(self.raw)
+        day = next(d for d in range(1, p['days'] + 1) if (p['start'] + timedelta(days=d-1)).weekday() == 6)
+        raw = dict(self.raw, maxReducedSundays=1, requiredStaff=[1, 1, 1], dailyRequiredStaff={})
+        table = deepcopy(self.table)
+        for row in table.values():
+            row[str(day)] = 'off'
+        for slots, missing in [([2], [420, 600]), ([0, 2], [600]), ([0, 1, 2], [])]:
+            raw['sundayReductionSlots'] = slots
+            errors = validate(raw, table)
+            self.assertEqual([e['time'] for e in errors if e['code']=='coverage' and e['day']==day], missing)
+        raw['dailyRequiredStaff'] = {str(day): [1, 1, 1]}
+        self.assertEqual(sum(e['code']=='coverage' and e['day']==day for e in validate(raw, table)), 3)
+
     def test_invalid_counts_and_days_are_rejected(self):
         variants = [{'requiredStaff': x} for x in (None, '4', [4, 4], [True, 4, 4], [-1, 4, 4], [41, 4, 4], [4.0, 4, 4])]
         variants += [{'maxReducedSundays': x} for x in (-1, 6, True, '3')]
         variants += [{'dailyRequiredStaff': x} for x in (None, [], {'0':[4,4,4]}, {'29':[4,4,4]}, {'5':[4,4]}, {'1':[4,4,4], '01':[4,4,4]})]
+        variants += [{'sundayReductionSlots': x} for x in (None, [], [3], [True], [1, 1])]
         for changes in variants:
             p = deepcopy(self.raw)
             p.update(changes)
