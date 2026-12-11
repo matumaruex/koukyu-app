@@ -168,7 +168,10 @@ def polish(p, rows, seconds, accept):
                             continue
                         dates = [str(d) for start in (i, j) for d in range(start, min(start + length, days + 1))]
                         changed = [d for d in dates if a[d] != b[d]]
-                        if any(d in protected[first] or d in protected[second] for d in changed):
+                        if any(d in protected[first] or d in protected[second]
+                               or b[d] in p.get('excludedShifts', {}).get(first, {}).get(int(d), ())
+                               or a[d] in p.get('excludedShifts', {}).get(second, {}).get(int(d), ())
+                               for d in changed):
                             continue
                         fixed_counts = ('night', 'off', 'overtime', 'nightOff')
                         if (Counter(a[d] for d in changed if a[d] in fixed_counts)

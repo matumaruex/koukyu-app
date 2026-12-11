@@ -151,7 +151,10 @@ def _swap_candidates(p, rows, current, protected, deadline):
             span = [*range(day, min(day + 2, n) + 1), *range(later, min(later + 2, n) + 1)]
             first_row, second_row = rows[first], rows[second]
             changed = [d for d in span if first_row[str(d)] != second_row[str(d)]]
-            if any(d in protected[first] or d in protected[second] for d in changed):
+            if any(d in protected[first] or d in protected[second]
+                   or second_row[str(d)] in p.get('excludedShifts', {}).get(first, {}).get(d, ())
+                   or first_row[str(d)] in p.get('excludedShifts', {}).get(second, {}).get(d, ())
+                   for d in changed):
                 continue
             first_shifts = [first_row[str(d)] for d in changed]
             second_shifts = [second_row[str(d)] for d in changed]

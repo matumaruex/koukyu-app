@@ -297,6 +297,9 @@ def polish(p, rows, seconds):
                     and i not in p.get('adjustments', {}).get(sid, {})):
                 cell = {s: model.new_bool_var('') for s in allowed}
                 choices[sid, i] = cell
+                for excluded in p.get('excludedShifts', {}).get(sid, {}).get(i, ()):
+                    if excluded in cell:
+                        model.add(cell[excluded] == 0)
                 model.add_exactly_one(cell.values())
                 changes.append(1 - cell[shift])
                 for s, var in cell.items():

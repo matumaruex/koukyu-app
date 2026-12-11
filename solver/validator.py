@@ -127,6 +127,9 @@ def validate(raw, assignments):
                         fail('overtime_gap_pair', sid, day, '月3回以下の残業が中1日です。')
                 if day in p['requests'].get(sid, []) and shift != 'off':
                     fail('request', sid, day)
+                if shift in p['excludedShifts'].get(sid, {}).get(day, ()):
+                    fail('excluded_shift', sid, day, '除外希望の勤務が入っています。')
+                    errors[-1].update(actual=shift)
                 requested = p['shiftRequests'].get(sid, {}).get(day)
                 if requested is not None and shift != requested:
                     fail('shift_request', sid, day)

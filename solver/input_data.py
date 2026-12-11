@@ -209,15 +209,29 @@ def normalize(raw):
         raise ValueError('fairnessExcludedStaff must contain unique registered staff IDs.')
     p.setdefault('requests', {})
     p.setdefault('shiftRequests', {})
+    p.setdefault('excludedShifts', {})
     p.setdefault('locked', {})
     p.setdefault('adjustments', {})
     p.setdefault('history', {})
-    for field in ('requests', 'shiftRequests', 'locked', 'adjustments', 'history'):
+    for field in ('requests', 'shiftRequests', 'excludedShifts', 'locked', 'adjustments', 'history'):
         if not isinstance(p[field], dict) or set(p[field]) - ids:
             raise ValueError(f'{field}: unknown staff ID or invalid mapping.')
     for sid, days in p['requests'].items():
         if not isinstance(days, list) or any(type(d) is not int or not 1 <= d <= p['days'] for d in days):
             raise ValueError(f'{sid}: request days must be period-relative integers.')
+    for sid, values in p['excludedShifts'].items():
+        if not isinstance(values, dict):
+            raise ValueError('除外希望の形式を確認してください。')
+        normalized = {}
+        for key, shifts in values.items():
+            if (type(key) not in (str, int) or not str(key).isdecimal()
+                    or not 1 <= int(key) <= p['days'] or int(key) in normalized
+                    or not isinstance(shifts, list) or not shifts
+                    or any(not isinstance(v, str) or v not in SHIFTS for v in shifts)
+                    or len(set(shifts)) != len(shifts)):
+                raise ValueError('除外希望の日付と勤務を確認してください。')
+            normalized[int(key)] = shifts
+        p['excludedShifts'][sid] = normalized
     for sid, values in p['shiftRequests'].items():
         if not isinstance(values, dict):
             raise ValueError(f'{sid}: shiftRequests must map period day to requested shift.')

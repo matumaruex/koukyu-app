@@ -13,6 +13,15 @@ const mode=h=>h.nodes['dialog-body'].all('select')[0];
 const leave=h=>h.nodes['dialog-body'].all('label').find(e=>e.text.startsWith('長期休暇')).all('input')[0];
 const row=(h,id)=>h.nodes.view.all('div').find(e=>e.className?.startsWith('staff-row')&&e.text.includes('職員'+id));
 (async()=>{
+ const ex=start();ex.ctx.editRequests('b');await ex.click('除外希望を入力');
+ for(const kind of ['night','overtime']){
+  mode(ex).value='exclude-'+kind;mode(ex).onchange();day(ex,12).click();
+ }
+ assert.deepEqual(ex.get('Object.values(inputData().p.excludedShifts)[0][12]'),['night','overtime']);
+ assert(ex.get('inputData().signature').startsWith('rules-3.118:'));
+ day(ex,12).click();assert.deepEqual(ex.get('schedule().excludedShifts.b[12]'),['night']);
+ const restored=harness(null,{current:JSON.parse(ex.values.get('koukyu_v4_data'))});
+ assert.deepEqual(restored.get('schedule().excludedShifts.b[12]'),['night']);
  const h=start(),before=h.get('inputData()');
  assert.deepEqual(h.nodes.view.all('strong').map(e=>e.text),['職員B','職員A','職員C']);for(const id of ['B','A','C'])assert.deepEqual(row(h,id).all('button').map(b=>b.attributes['data-input-kind']),['requests','history']);assert(row(h,'B').text.includes('前期済'));assert(row(h,'A').text.includes('前期未'));
  assert(row(h,'B').text.includes('希望済'));assert(row(h,'A').text.includes('希望未'));assert(row(h,'C').text.includes('対象外'));assert.equal(h.nodes.view.all('input').length,0);assert(!h.nodes.view.text.includes('長期休暇'));
