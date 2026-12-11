@@ -458,6 +458,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     missed = model.new_bool_var(f'{sid}_preferred_night_rest_{d}')
                     model.add_max_equality(1 - missed, patterns)
                     preference_misses.append(missed)
+            for excluded in p['excludedShifts'].get(sid, {}).get(d + 1, ()):
+                title = {'early': 'A（早出）', 'late': 'B（遅出）', 'overtime': '残（通し）',
+                         'night': '夜勤', 'nightOff': '明け', 'part': 'P', 'off': '公休'}[excluded]
+                wish(x[sid, d, excluded] == 0, f'{sid}_exclude_{d}_{excluded}',
+                     label + f'の{dt}の除外希望「{title}にしない」',
+                     {'kind': 'excludeShift', 'staff': sid, 'day': d + 1, 'shift': excluded})
             requested = p['shiftRequests'].get(sid, {}).get(d + 1)
             if requested is not None:
                 shift_label = {'early': 'A（早出）', 'late': 'B（遅出）', 'overtime': 'A残', 'night': '夜勤', 'part': 'P'}[requested]

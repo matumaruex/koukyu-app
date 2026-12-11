@@ -95,6 +95,7 @@ def adjust(payload, *, _deadline=None):
         for sid, row in p['adjustments'].items():
             for day, shift in row.items():
                 if ((day in p['requests'].get(sid, []) and shift != 'off')
+                        or shift in p['excludedShifts'].get(sid, {}).get(day, ())
                         or p['shiftRequests'].get(sid, {}).get(day, shift) != shift
                         or p['locked'].get(sid, {}).get(day, shift) != shift):
                     conflicts.append({'staff': sid, 'day': day})

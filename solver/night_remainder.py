@@ -57,6 +57,10 @@ def max_nights(p, st, seconds=2.0):
             model.add(off[d] >= recovery[d - 1])
         elif history[6] == 'nightOff':
             model.add(off[0] == 1)
+        excluded = p.get('excludedShifts', {}).get(sid, {}).get(d + 1, ())
+        for shift, flag in (('night', night[d]), ('nightOff', recovery[d]), ('off', off[d])):
+            if shift in excluded:
+                model.add(flag == 0)
         if d + 1 in requests:
             model.add(off[d] == 1)
         fixed = locked.get(d + 1) or wishes.get(d + 1)

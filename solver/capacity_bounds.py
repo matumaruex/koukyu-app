@@ -42,7 +42,7 @@ def domains(p, st, day):
         previous = p['start'] + timedelta(days=day - 2)
         if st['type'] == 'part' or st['nightShiftType'] == 'none' or (st['nightShiftType'] == 'weekday' and previous.weekday() >= 4):
             allowed.discard('nightOff')
-    return allowed
+    return allowed.difference(p.get('excludedShifts', {}).get(sid, {}).get(day, ()))
 
 
 def shortage_bounds(raw):

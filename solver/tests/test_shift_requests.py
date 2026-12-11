@@ -24,6 +24,19 @@ class ShiftRequestTests(unittest.TestCase):
         cls.result = solve(cls.raw, seconds=10, optimize=False)
         assert cls.result['status'] in ('OPTIMAL', 'FEASIBLE'), cls.result
 
+    def test_excluded_shifts(self):
+        raw = requested_fixture()
+        raw['excludedShifts'] = {'s0': {'4': ['night', 'overtime']}}
+        table = solve(raw, seconds=10, optimize=False)['assignments']
+        self.assertNotIn(table['s0']['4'], ['night', 'overtime'])
+        self.assertEqual(validate(raw, table), [])
+        for shift in ['night', 'overtime']:
+            table['s0']['4'] = shift
+            self.assertTrue(any(e['code'] == 'excluded_shift' and e['actual'] == shift
+                                for e in validate(raw, table)))
+        raw['excludedShifts']['s0']['1'] = ['early']
+        self.assertEqual(solve(raw, seconds=10, optimize=False)['status'], 'INFEASIBLE')
+
     def test_all_requested_shifts_and_off_days_are_exact(self):
         table = self.result['assignments']
         for sid, wishes in self.raw['shiftRequests'].items():
