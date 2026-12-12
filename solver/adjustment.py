@@ -14,12 +14,14 @@ from .ab_distribution import penalty as ab_penalty
 POLICY = 'minimum-changes-1'
 
 
-def balance(p, rows):
+def balance(p, rows, preferences=None):
+    if preferences is None:
+        preferences = preference_report(p, rows)
     m = metrics(p, rows)
     return {'overtimeTotal': m['overtimeTotal'], 'nightSpread': m['nightSpread'],
             'surplusTotal': m['surplusTotal'], 'abDeviation': m['abRatioBalance']['deviationTotal'],
             'nightGap': night_report(p, rows).get('gapExcessMax', 0),
-            'nightPreferenceMisses': len(preference_report(p, rows)['unmet']),
+            'nightPreferenceMisses': len(preferences['unmet']),
             'abDistribution': ab_penalty(p, rows),
             'overtimeCrowding': m.get('overtimeCrowding', 0),
             'overtimeBalance': m.get('overtimeBalance', 0)}
@@ -155,6 +157,10 @@ def finish_model(model, p, x, raw, before, seconds, seed, deadline, limits, labe
     differences = [{'staff': sid, 'day': int(day), 'before': shift, 'after': rows[sid][day],
                     'specified': int(day) in p['adjustments'].get(sid, {})}
                    for sid, row in before.items() for day, shift in row.items() if shift != rows[sid][day]]
+    # 検査済みの候補から明細と比較用件数を同時に求める。証明の対象は変更マス数だけ。
+    preferences = preference_report(p, rows)
     return {**result, 'assignments': rows, 'differences': differences, 'changeCount': len(differences),
             'minimumChangesProven': status == cp_model.OPTIMAL,
-            'retainedExceptions': errors, 'balanceBefore': balance(p, before), 'balanceAfter': balance(p, rows)}
+            'retainedExceptions': errors, 'nightRestPreferences': preferences,
+            'balanceBefore': balance(p, before),
+            'balanceAfter': balance(p, rows, preferences)}

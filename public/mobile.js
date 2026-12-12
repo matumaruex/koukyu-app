@@ -550,8 +550,31 @@ const printable=el('div',undefined,'print-only');withWorkingTable(()=>{if(stale)
 }
 
 function nightPreferenceExplanation(){const p=metadata()?.nightRestPreferences;if(state.archiveView&&p&&p.rule!=='night-request-gap-1')return '保存時は、希望休の初日を夜勤→明け→希望休にする形で評価しています。';return '希望休の初日は、夜勤→明け→希望休、または夜勤→明け→公休→希望休のどちらも同じ達成として扱います。';}
-function nightPreferencePanel(){
-const meta=metadata(),pref=meta?.nightRestPreferences;if(!pref?.unmet?.length||(!ready()&&meta?.status!=='DRAFT'))return el('div');
+// 3.123以前の調整表には明細がない。保存時の希望・前期・勤務だけから表示用に復元する。
+// solver/night_preferences.py の night-request-gap-1 に対応し、最少の証明は付けない。
+function legacyAdjustmentPreferences(p,rows){
+ const unmet=[];
+ let requestedCount=0;
+ for(const st of p.staff.filter(nightGapEligible)){
+  const id=st.id,requests=new Set(p.requests[id]||[]);
+  const shift=day=>day>0?rows[id]?.[day]:(p.history[id]?.at(day-1)??'off');
+  for(const day of [...requests].sort((a,b)=>a-b)){
+   if(requests.has(day-1))continue;
+   requestedCount++;
+   const direct=shift(day-2)==='night'&&shift(day-1)==='nightOff';
+   const spaced=shift(day-3)==='night'&&shift(day-2)==='nightOff'&&shift(day-1)==='off';
+   if(!direct&&!spaced)unmet.push({staff:id,day});
+  }
+ }
+ return {rule:'night-request-gap-1',requestedCount,metCount:requestedCount-unmet.length,unmet};
+}
+function displayedNightPreferences(meta){
+ if(!meta?.adjustment||meta.nightRestPreferences)return meta?.nightRestPreferences;
+ const {p,map}=inputData();
+ return legacyAdjustmentPreferences(p,toRemote(schedule().assignments,map));
+}
+function nightPreferencePanel(meta=metadata()){
+const pref=displayedNightPreferences(meta);if(!pref?.unmet?.length||!['VALID','FEASIBLE','OPTIMAL','DRAFT'].includes(meta.status))return el('div');
 const box=resultReport(`夜勤後にできなかった希望休：${pref.unmet.length}件（希望休は守っています）`,'warning','要確認');
 const reference=meta.allocation?.periodPreferenceReference;
 if(Number.isInteger(meta.allocation?.periodSevereReference)){
@@ -758,7 +781,7 @@ function appendCountRow(row){const blank=el('td','','total');blank.colSpan=summa
 ['朝7:00','昼10:00','夕17:45'].forEach((label,i)=>{const row=countRow(label,i?'count-row':'count-row first');for(let d=1;d<=n;d++){const c=counts[d-1][i],need=effectiveNeedsAt(d)[i],normal=needsAt(d)[i],td=weekendCell(el('td',String(c),c<need?'short':c<normal?'relaxed':''),d);td.setAttribute('aria-label',`${dateLabel(d)} ${label}：${c}人${c<need?'（人数不足）':c<normal?'（日曜の人数緩和）':''}`);row.append(td);}appendCountRow(row);});
 const nightRow=countRow('夜勤');for(let d=1;d<=n;d++){const count=activeStaff().filter(st=>schedule().assignments[st.id]?.[d]==='night').length,cell=weekendCell(el('td',String(count),count!==1?'short':''),d);cell.setAttribute('aria-label',`${dateLabel(d)} 夜勤：${count}人${count===0?'、未配置':count>1?'（人数超過）':''}`);nightRow.append(cell);}appendCountRow(nightRow);sc.append(table);
 // 詳細な報告がない横表示・印刷にも、希望休の配置の注意を残す。
-const pref=meta?.nightRestPreferences,notices=el('div',undefined,'month-notices');
+const pref=displayedNightPreferences(meta),notices=el('div',undefined,'month-notices');
 if(!meta&&(landscape||!reportsShown))notices.append(el('p',UNCHECKED_TABLE,'legend'));
 if(landscape){
  if(meta?.status==='INVALID'){const box=resultReport('条件に合わない勤務があります。使用前に修正が必要です','error','要修正'),reported=new Set(visibleRuleExceptions(meta).map(reportIssueKey)),items=(meta.validationErrors||[]).filter(e=>!reported.has(reportIssueKey(e)));if(items.length){const list=el('ul');for(const e of items)list.append(el('li',errorsText([e],exMap)));box.append(list);}notices.append(box);}
@@ -1123,6 +1146,7 @@ async function runAdjustment(seconds=15){
   }
   openAdjustment((messages[result.status]||(result.errors||['候補の確認に失敗しました。']).join('／'))+detail);return;
  }
+ result.nightRestPreferences??=legacyAdjustmentPreferences(payload.p,result.assignments);
  const candidate={identity,s,payload,targets,result};showAdjustmentCandidate(candidate);
 }
 function showAdjustmentCandidate(c){
@@ -1130,6 +1154,7 @@ function showAdjustmentCandidate(c){
  const d=modal('調整候補を確認'),r=c.result;d.classList.add('adjustment-dialog');
  const specified=r.differences.filter(e=>e.specified).length;
  d.append(el('p','指定した変更 '+specified+'マス ＋ それに伴う変更 '+(r.changeCount-specified)+'マス（合計'+r.changeCount+'マス）'),el('p',r.minimumChangesProven?'今回の条件で、変更マス数が最少であることを確認しました。':'条件を満たす候補です。変更マス数が最少かは未確認です。','muted'),el('p','変更数を優先した候補です。通常の「さらに改善する」とは評価の順序が異なります。','small'));
+ const night=nightPreferencePanel(r);if(night.children.length)d.append(night);
  if(r.retainedExceptions?.length)d.append(banner('元の表から許容した例外：'+errorsText(r.retainedExceptions,c.payload.map)));
  if(!r.boundaryComplete)d.append(banner('前期の確認が未完了です。未入力部分の仮定を含む下書きです。'));
  const labels={overtimeTotal:'残業合計（回）',nightSpread:'夜勤回数の差',surplusTotal:'必要人数を超えた延べ人数',abDeviation:'A・B比率の偏り',nightGap:'夜勤の空白の超過（日）',nightPreferenceMisses:'希望休の夜勤後配置の未達',abDistribution:'A・Bの月内集中',overtimeCrowding:'残業の月内集中',overtimeBalance:'残業回数の偏り'};
@@ -1144,7 +1169,7 @@ function acceptAdjustment(c){
  const s=c.s,old=clone(s),r=c.result;s.adjustments=clone(c.targets);delete s.adjustmentDraft;s.assignments=fromRemote(r.assignments,c.payload.map);delete s.workSnapshot;
  const signature=inputData().signature;s.workSignature=signature;s.adjustmentOrigin=signature;
  // 最少変更の証明を、通常の配置品質の最適証明として表示しない。
- s.meta={status:'VALID',signature,tableSignature:JSON.stringify(s.assignments),boundaryComplete:r.boundaryComplete,historyVerification:r.historyVerification,validationErrors:r.retainedExceptions||[],ruleExceptions:r.retainedExceptions||[],adjustment:{policy:r.adjustmentPolicy,changeCount:r.changeCount,minimumChangesProven:r.minimumChangesProven,seconds:r.seconds}};
+ s.meta={status:'VALID',signature,tableSignature:JSON.stringify(s.assignments),boundaryComplete:r.boundaryComplete,historyVerification:r.historyVerification,validationErrors:r.retainedExceptions||[],ruleExceptions:r.retainedExceptions||[],nightRestPreferences:r.nightRestPreferences,adjustment:{policy:r.adjustmentPolicy,changeCount:r.changeCount,minimumChangesProven:r.minimumChangesProven,seconds:r.seconds}};
  ensureWorkSnapshot();if(!persistOpenedTable()){for(const k of Object.keys(s))delete s[k];Object.assign(s,old);render();showAdjustmentCandidate(c);$('dialog-body').append(banner(state.storageError));return false;}
  clearTimeout(tableCheckTimer);tableCheck=null;$('dialog').close();render();toast('調整候補を採用しました');return true;
 }
