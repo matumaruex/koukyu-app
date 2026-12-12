@@ -1,5 +1,5 @@
 """A残は1回の出勤サイクルに1回まで（3.40）。
-出勤サイクル＝公休・明けで区切った出勤のひと続き（夜勤を含む）。人数不足を減らすためだけに2回目以降を許す（できるだけ守る目標）。
+出勤サイクル＝公休・明けで区切った出勤のひと続き（夜勤を含む）。人数不足の削減を優先し、2回目以降を減らす。
 希望勤務・固定のA残も、計算が入れたA残と同じく数える（オーナーの指定）。希望・固定どうしが同じサイクルなら、
 計算は間に公休を入れてサイクルを分けようとし、分けられなければ2回目として表示する。
 前期の実績が入力されていれば、境目のサイクルもつなげる（前期未入力の仮定の休みでは区切りもつなげもしない）。
@@ -11,9 +11,10 @@ def eligible(st):
 
 
 def fixed_overtime(p, sid, day):
-    """希望勤務か固定でA残にした日か（day は期間の何日目、1始まり）。"""
+    """希望勤務・固定・確定した調整指定のいずれかとA残が一致する日か（day は期間の何日目、1始まり）。"""
     return (p['shiftRequests'].get(sid, {}).get(day) == 'overtime'
-            or p['locked'].get(sid, {}).get(day) == 'overtime')
+            or p['locked'].get(sid, {}).get(day) == 'overtime'
+            or p.get('adjustments', {}).get(sid, {}).get(day) == 'overtime')
 
 
 def carry_in(p, sid):
@@ -27,7 +28,7 @@ def carry_in(p, sid):
 
 def report(p, assignments):
     """1サイクルに2回目以降となったA残の数（excess）と、そのサイクル。指定がない入力では None。
-    wishOnly：そのサイクルの今期のA残がすべて希望・固定（計算が入れたA残がない）。"""
+    wishOnly：そのサイクルの今期のA残がすべて希望勤務・固定・調整指定のいずれかと一致。超過の原因は判定しない。"""
     if not p.get('overtimeCycleLimit'):
         return None
     items = []

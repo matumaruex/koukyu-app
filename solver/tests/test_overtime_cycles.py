@@ -1,4 +1,4 @@
-"""A残は1回の出勤サイクルに1回まで（3.40）：人数不足を減らすためだけに2回目を許す。希望・固定のA残も数える。"""
+"""A残は1回の出勤サイクルに1回まで（3.40）：人数不足の削減を優先。希望・固定のA残も数える。"""
 import copy
 import unittest
 from solver.service import dispatch
@@ -50,6 +50,20 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.counts({1: 'overtime', 2: 'night', 3: 'nightOff', 4: 'off', 5: 'overtime'})['excess'], 0)
         self.assertEqual(self.counts({1: 'overtime', 3: 'night', 4: 'nightOff', 5: 'off'})['excess'], 0)
         self.assertEqual(self.counts({1: 'overtime', 3: 'overtime', 5: 'overtime', 6: 'off'})['excess'], 2)
+
+    def test_adjusted_overtime_and_mixed_sources(self):
+        raw = copy.deepcopy(self.raw)
+        raw['adjustments'] = {'s0': {'1': 'overtime', '4': 'overtime'}}
+        shifts = {1: 'overtime', 4: 'overtime', 5: 'off'}
+        for field in ('adjustments', 'locked', 'shiftRequests'):
+            source = copy.deepcopy(raw)
+            del source['adjustments']['s0']['4']
+            source.setdefault(field, {}).setdefault('s0', {})['4'] = 'overtime'
+            found = self.counts(shifts, source)
+            self.assertEqual(found['excess'], 1)
+            self.assertTrue(found['items'][0]['wishOnly'])
+        raw['adjustments']['s0']['4'] = 'early'
+        self.assertFalse(self.counts(shifts, raw)['items'][0]['wishOnly'])
 
     def test_requested_and_locked_overtime_are_counted(self):
         raw = copy.deepcopy(self.raw)
