@@ -1,0 +1,56 @@
+'use strict';
+// S02・S03：通信失敗や確認中の再読込でも、未検査の表と検査済みの表を区別する。
+const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
+const raw={staff:[{id:'a',name:'架空A',type:'full',canOvertime:true}],schedules:{
+ '2026-10':{assignments:{},requests:{},shiftRequests:{a:{4:'early'}}}
+}};
+const tick=()=>new Promise(setImmediate);
+const reopen=(h,response)=>harness(null,{stored:Object.fromEntries(h.values),response});
+const warning='この表の条件確認は未完了です';
+const retry='もう一度確認する';
+const buttons=h=>h.nodes.view.all('button').filter(b=>b.text===retry);
+const normal=h=>h.nodes.view.children.find(e=>e.id==='roster-result').text;
+const print=h=>h.nodes.view.children.find(e=>e.className==='print-only').text;
+(async()=>{
+ const h=harness(raw,{response:async()=>{throw Error('通信失敗');}});
+ h.eval("schedule().assignments={a:{4:'early'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID'};render();editShift(activeStaff()[0],4)");
+ h.nodes['dialog-body'].all('select')[0].value='overtime';
+ await h.click('変更を反映');await tick();
+ assert.equal(h.calls[0].action,'validate');
+ assert.equal(buttons(h).length,1);
+ let finish;
+ const restored=reopen(h,()=>new Promise(resolve=>{finish=resolve;}));
+ assert.equal(restored.get('schedule().assignments.a[4]'),'overtime');
+ assert.equal(restored.calls.length,0,'再読込だけで通信しない');
+ assert(normal(restored).includes(warning),'未確認のまま復元したことを通常画面に表示');
+ assert(print(restored).includes(warning),'印刷でも未確認と分かる');
+ assert.equal(buttons(restored).length,1);
+ await restored.click(retry,'view');
+ assert.equal(restored.calls.length,1);
+ assert.equal(restored.calls[0].action,'validate');
+ assert.equal(restored.calls[0].assignments.s0[4],'overtime');
+ assert(normal(restored).includes('確認中'));assert.equal(buttons(restored).length,0);
+ const during=reopen(restored,async()=>({status:'VALID',boundaryComplete:true}));
+ assert(normal(during).includes(warning));assert.equal(during.calls.length,0);
+ finish({status:'INVALID',validationErrors:[{code:'shift_request',staff:'s0',day:4,requested:'early',actual:'overtime'}]});
+ await tick();
+ assert(normal(restored).includes('要修正'));assert(!normal(restored).includes(warning));
+ const invalid=reopen(restored);
+ assert(normal(invalid).includes('要修正'));
+ assert(print(invalid).includes('要修正・使用不可'),'印刷に検査済みの違反を表示');
+ invalid.eval('data.staff[0].monthlyDaysOff=8;render()');
+ assert(invalid.get('workChanged()'));
+ assert(normal(invalid).includes('要修正')&&normal(invalid).includes('希望は「A'),'作成時の違反内容を条件変更後も表示');
+ assert(print(invalid).includes('要修正・使用不可'));
+ assert.equal(buttons(invalid).length,0);
+ during.eval("schedule().assignments.a[4]='early';render()");
+ await during.click(retry,'view');await tick();
+ const good=reopen(during);
+ assert.equal(good.get('metadata().status'),'VALID');assert.equal(buttons(good).length,0);
+ assert(!normal(good).includes(warning));assert(!print(good).includes(warning));
+ assert(!print(good).includes('要修正'));
+ const stale=reopen(h);stale.eval('data.staff[0].monthlyDaysOff=8;render()');
+ assert(stale.get('workChanged()'));assert(normal(stale).includes(warning));
+ assert.equal(buttons(stale).length,0,'作成条件の違う表を現在の条件で直接検査しない');
+ console.log('PASS: 未確認表示・再読込・再確認・印刷・条件の異なる表');
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -27,6 +27,7 @@ function decorateRosterExplanations(root,tone='info'){
 const now=new Date(),nextPeriod=new Date(Date.UTC(now.getFullYear(),now.getMonth()+(now.getDate()>=16?1:0),1)),y=nextPeriod.getUTCFullYear(),m=nextPeriod.getUTCMonth()+1;
 const state={year:y,month:m,tab:'schedule',mode:'normal',day:1,reqStaff:null,requestType:'off',busy:false,error:null,loadError:false,storageError:null,progressStart:0,failure:null,creationFailure:null};
 let data={schemaVersion:4,savedTables:[],staff:[],schedules:{},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[4,4,4],maxReducedSundays:3}}},timer=null,toastTimer=null,closeGuard=null;
+const UNCHECKED_TABLE='この表の条件確認は未完了です';
 let tableCheck=null,tableCheckTimer=null;
 function checkTeam(value){if(value===undefined)return '';if(typeof value!=='string'||value.trim().length>40)throw Error('チーム名は40文字以内で入力してください。');return value.trim();}
 const TEAM_GROUPS=[['A','A（緑）'],['B','B（黄）'],['C','C（紫）']];
@@ -449,7 +450,7 @@ const list=el('ul');for(const issue of issues){const name=data.staff.find(st=>st
 }
 function appendResultReports(container,{check=false}={}){
 const meta=metadata(),panels=[];
-if(check){const panel=tableCheckPanel();if(panel)panels.push(panel);}
+if(check||meta?.status==='INVALID'||(!meta&&hasTable())){const panel=tableCheckPanel(check);if(panel)panels.push(panel);}
 if(meta?.status==='DRAFT')panels.push(shortfallPanel(meta));
 const boundary=historyVerificationPanel(meta);if(boundary)panels.push(boundary);
 const exceptions=exceptionPanel(meta);if(exceptions)panels.push(exceptions);
@@ -668,7 +669,7 @@ return box;}
 function monthTable(editable=false,{onLandscape=null,reportsShown=false,landscape=false,onNotices=null,actions=null,editNotice=null,onEdit=editShift}={}){const n=days(),meta=metadata(),exMap=inputData().map,flagged=new Set((meta?.ruleExceptions||[]).filter(e=>e.day).flatMap(e=>['no_consecutive_rest','rest_streak'].includes(e.code)?Array.from({length:e.end-Math.max(1,e.start)+1},(_,i)=>exMap[e.staff]+':'+(Math.max(1,e.start)+i)):[exMap[e.staff]+':'+e.day])),wrap=el('div',undefined,'month-wrap'),sc=el('div',undefined,'scroll'),table=el('table',undefined,'month-table'),head=el('tr'),week=el('tr');
 if(activeStaff().some(st=>st.minConsecutiveRest||st.noConsecutiveRest))wrap.classList.add('has-rest-summary');
 if(!landscape){const rest=consecutiveRestSummary();if(rest.children.length)wrap.append(onLandscape?foldReport('連休の確認',rest):rest);}
-if(!landscape){const heading=el('div',undefined,'month-heading'),title=el('h3','公休表　','month-title');title.append(el('span',`${state.year}年 ${dateLabel(1).split('（')[0]}〜${dateLabel(n).split('（')[0]}${meta?.status==='DRAFT'?'（不足あり）':''}`,'month-period'));heading.append(title);if(onLandscape)heading.append(button('横画面で見る',onLandscape,'primary month-landscape-button screen-only'));wrap.append(heading);}
+if(!landscape){const heading=el('div',undefined,'month-heading'),title=el('h3','公休表　','month-title');title.append(el('span',`${state.year}年 ${dateLabel(1).split('（')[0]}〜${dateLabel(n).split('（')[0]}${meta?.status==='DRAFT'?'（不足あり）':meta?.status==='INVALID'?'（要修正・使用不可）':''}`,'month-period'));heading.append(title);if(onLandscape)heading.append(button('横画面で見る',onLandscape,'primary month-landscape-button screen-only'));wrap.append(heading);}
 if(landscape)table.setAttribute('style',`--landscape-days:${n};--landscape-font-columns:${(10.75+1.55*n).toFixed(2)};--landscape-border-budget:${n+6}px`);
 if(editNotice)wrap.append(editNotice);
 if(editable)wrap.append(el('p','表のマスを押すと、その日の勤務を変更できます。','month-operations muted'));
@@ -692,8 +693,8 @@ function appendCountRow(row){const blank=el('td','','total');blank.colSpan=summa
 const nightRow=countRow('夜勤');for(let d=1;d<=n;d++){const count=activeStaff().filter(st=>schedule().assignments[st.id]?.[d]==='night').length,cell=weekendCell(el('td',String(count),count!==1?'short':''),d);cell.setAttribute('aria-label',`${dateLabel(d)} 夜勤：${count}人${count===0?'、未配置':count>1?'（人数超過）':''}`);nightRow.append(cell);}appendCountRow(nightRow);sc.append(table);
 // 詳細な報告がない横表示・印刷にも、希望休の配置の注意を残す。
 const pref=meta?.nightRestPreferences,notices=el('div',undefined,'month-notices');
+if(!meta&&(landscape||!reportsShown))notices.append(el('p',UNCHECKED_TABLE,'legend'));
 if(landscape){
- if(!meta)notices.append(el('p','この表の条件確認は未完了です','legend'));
  if(meta?.status==='INVALID'){const box=resultReport('条件に合わない勤務があります。使用前に修正が必要です','error','要修正'),reported=new Set(visibleRuleExceptions(meta).map(reportIssueKey)),items=(meta.validationErrors||[]).filter(e=>!reported.has(reportIssueKey(e)));if(items.length){const list=el('ul');for(const e of items)list.append(el('li',errorsText([e],exMap)));box.append(list);}notices.append(box);}
  if(meta?.status==='DRAFT')notices.append(shortfallPanel(meta));
  const exceptions=exceptionPanel(meta,{landscape:true});if(exceptions)notices.append(exceptions);
@@ -869,19 +870,25 @@ else state.error=(r?.errors||[]).map(e=>typeof e==='string'?e:'入力を確認�
 // 条件と表の両方を照合し、変更中に戻った古い確認結果は採用しない。
 function tableCheckIdentity(){return key()+inputData().signature+JSON.stringify(schedule().assignments);}
 
-function tableCheckPanel(){
+function tableCheckPanel(canRetry=true){
 const meta=metadata();
 if(meta?.status==='INVALID'){
-const box=resultReport('編集した表に、条件と合わない勤務があります。','error','要修正');box.setAttribute('role','alert');
+const box=resultReport(canRetry?'編集した表に、条件と合わない勤務があります。':'作成時の条件と合わない勤務があります。','error','要修正');box.setAttribute('role','alert');
 const errors=meta.validationErrors||[],map=inputData().map,list=el('ul');for(const e of errors.slice(0,5))list.append(el('li',errorsText([e],map)));box.append(list);
 if(errors.length>5){const more=el('details'),rest=el('ul');for(const e of errors.slice(5))rest.append(el('li',errorsText([e],map)));more.append(el('summary',`残り${errors.length-5}件を表示`),rest);box.append(more);}
 box.append(el('p','この表はそのまま使用できません。希望や職員の条件を見直して、作り直してください。'));return box;
 }
 if(meta)return null;
-if(tableCheck?.identity===tableCheckIdentity()&&tableCheck.status==='failed'){
+const current=canRetry&&tableCheck&&tableCheck.identity===tableCheckIdentity();
+if(current&&tableCheck.status==='failed'){
 const box=resultReport('編集した表の確認ができませんでした。','warning','要確認');box.append(el('p',tableCheck.message,'small'),button('もう一度確認する',validateCurrent,'wide'));return box;
 }
-if(tableCheck?.status==='pending'){const box=resultReport('表の確認','info','確認中');box.append(el('p','編集した表を確認しています…','small'));return box;}return null;
+if(current&&tableCheck.status==='pending'){const box=resultReport('表の確認','info','確認中');box.append(el('p','編集した表を確認しています…','small'));return box;}
+// 再読み込みで通信状態が消えても、検査結果のない表は未確認として扱う。
+const box=resultReport(UNCHECKED_TABLE,'warning','要確認');
+box.append(el('p','希望や勤務条件に合わない箇所が残っている可能性があります。使用前に確認してください。','small'));
+if(canRetry)box.append(button('もう一度確認する',validateCurrent,'wide'));
+return box;
 }
 async function validateCurrent(){
 if(state.loadError||state.busy||!hasTable()||workChanged())return;
