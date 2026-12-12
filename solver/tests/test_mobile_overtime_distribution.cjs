@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const raw={schemaVersion:4,savedTables:[],staff:[
  {id:'a',name:'職員A',type:'full',nightShiftType:'all',canOvertime:true,monthlyDaysOff:9,overtimePreference:1},
@@ -26,7 +27,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  let sent;
  const remote=harness(null,{current:raw,backgroundActual:true,response:async p=>{
   if(p.action==='start'){sent=p.input;return {runId:'wrun_OT'};}
-  return {status:'completed',result:{best:{status:'FEASIBLE',assignments:{s0:{'1':'off'},s1:{'1':'off'}},seconds:1,allocation:{overtimeTotal:0}},seconds:1,rounds:[],done:true}};
+  return {status:'completed',result:{best:{status:'FEASIBLE',assignments:fullMonth({s0:{'1':'off'},s1:{'1':'off'}}),seconds:1,allocation:{overtimeTotal:0}},seconds:1,rounds:[],done:true}};
  }});
  await remote.ctx.generate('new');
  assert.equal(sent.overtimeDistribution,true);assert.equal(sent.nightDistribution,true);assert(remote.get('hasTable()'));

@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 // 5日入力と旧7日の保持、取り込み、週上限の撤去、確認範囲の表示。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const oldHistory=['late','overtime','off','early','night','nightOff','off'];
@@ -55,7 +56,7 @@ function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('sp
  let sent;
  const remote=harness(null,{current:{...raw,schedules:{'2026-10':{requests:{},assignments:{},history:{a:Array(5).fill('off'),b:Array(5).fill('off')}}}},backgroundActual:true,response:async p=>{
   if(p.action==='start'){sent=p.input;return {runId:'wrun_HISTORY'};}
-  return {status:'completed',result:{best:{status:'FEASIBLE',assignments:{s0:{'1':'off'},s1:{'1':'part'}},seconds:1},seconds:1,rounds:[],done:true}};
+  return {status:'completed',result:{best:{status:'FEASIBLE',assignments:fullMonth({s0:{'1':'off'},s1:{'1':'part'}}),seconds:1},seconds:1,rounds:[],done:true}};
  }});
  await remote.ctx.generate('new');assert.equal(sent.partWeeklyLimit,false);assert.equal(sent.history.s0.length,5);assert.equal(sent.history.s1.length,5);assert(remote.get('hasTable()'));
  // 手直し後の検査でも、確認不足の情報を画面へ引き継ぐ。
