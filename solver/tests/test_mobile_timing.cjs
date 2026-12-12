@@ -97,7 +97,22 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
  await impossible.ctx.generate();assert.equal(impossible.calls.length,1);assert.equal(impossible.get('hasTable()'),false);
  assert(impossible.nodes.view.text.includes('次の1件を外すと作れます'));assert(impossible.nodes.view.text.includes('職員 10月18日（日）の希望休'));
  const nights=harness(raw,{response:async()=>({status:'INFEASIBLE',seconds:.1,diagnosis:{status:'EXPLAINED',proven:true,missingNights:[3,4,5,10],droppedWishes:[]}})});
- await nights.ctx.generate();assert(nights.nodes.view.text.includes('夜勤に入れる人がいない日：10月18日（日）〜10月20日（火）、10月25日（日）'));
+ await nights.ctx.generate();
+ const nightText=nights.nodes.view.text;
+ assert(nightText.includes('夜勤の不足は最少で4日'));
+ assert(nightText.includes('この候補で夜勤が未配置の日：10月18日（日）〜10月20日（火）、10月25日（日）'));
+ assert(nightText.includes('未配置の日が変わる場合があります'));
+ assert(!/入れる人がいない|埋められない日|希望を外しても埋まりません/.test(nightText));
+ for(const proven of [true,false,undefined]){
+  const diagnosis={status:'EXPLAINED',proven,missingNights:[3],droppedWishes:[{kind:'request',staff:'s0',day:4}],restShortfalls:[{staff:'s0',required:2,actual:1,missing:1}]};
+  const mixed=harness(raw,{response:async()=>({status:'INFEASIBLE',seconds:.1,diagnosis})});
+  await mixed.ctx.generate();
+  const text=mixed.nodes.view.text;
+  assert(text.includes(proven?'最少で1日':'不足日数をさらに減らせるかは未確認'));
+  assert.equal(text.includes('最少'),!!proven);
+  assert(text.includes('この候補で外した希望・固定')&&text.includes('10月19日（月）の希望休')&&text.includes('1回不足'));
+  assert(!text.includes('外すと作れます'));
+ }
  const unknown=harness(raw);await unknown.ctx.generate();assert.equal(unknown.calls.length,8);assert(unknown.nodes.notice.textContent.includes('不可能と判定したわけではありません'));
  let n=0;const failure=harness(raw,{response:async()=>{if(n++)throw Error('offline');return result(3);}});await failure.ctx.generate();assert.equal(failure.get('hasTable()'),true);assert.equal(failure.get('schedule().meta.allocation.overtimeTotal'),3);assert(failure.nodes.notice.textContent.includes('確認済み'));
  // 公開版と同じ処理エラー応答をローカル版で受け取った場合も、確認済みの表を残す。

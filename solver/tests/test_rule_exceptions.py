@@ -92,6 +92,25 @@ class RuleExceptionTests(unittest.TestCase):
         self.assertEqual(r['diagnosis']['missingNights'][:3], [3, 4, 5])
         self.assertEqual(r['diagnosis']['droppedWishes'], [])
 
+    def test_minimum_night_shortage_does_not_fix_the_dates(self):
+        raw = dict(year=2026, month=2, requiredStaff=[0, 0, 0], maxExtraOffSpread=1,
+                   staff=[dict(id=f's{i}', type='full', nightShiftType='all', canOvertime=False,
+                               monthlyDaysOff=11, fixedDaysOff=True, maxConsecutive=0) for i in range(3)],
+                   history={f's{i}': ['off', 'early', 'off', 'early', 'off'] for i in range(3)},
+                   maxConsecutiveOff=3, excludeNightFromConsecutive=True)
+        def missing(data):
+            r = dispatch(dict(SCREEN, input=data, seed=1))
+            self.assertEqual(r['status'], 'INFEASIBLE')
+            d = r['diagnosis']
+            self.assertTrue(d['proven'])
+            self.assertEqual(d['droppedWishes'], [])
+            self.assertEqual(len(d['missingNights']), 3)
+            return d['missingNights']
+
+        day = missing(raw)[0]
+        forced = dict(raw, adjustments={'s0': {str(day): 'night'}})
+        self.assertNotIn(day, missing(forced))
+
     def test_impossible_wishes_report_the_fewest_to_remove(self):
         raw = six_staff()
         raw['shiftRequests'] = {'s0': {'5': 'night'}, 's1': {'5': 'night'}}

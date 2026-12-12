@@ -148,7 +148,7 @@ def dispatch(payload, *, _deadline=None):
     if result.get('status') == 'INFEASIBLE' and planned is not None:
         result['fixedGapConflicts'] = fixed_gap_conflicts(p, planned)
     if result.get('status') == 'INFEASIBLE' and allow_shortfall and not result.get('fixedGapConflicts'):
-        # 作れないときだけ、どの希望・固定を外せば作れるか、夜勤を埋められない日はどこかを調べる。
+        # 作れないときだけ、夜勤の未配置日数や外す希望・固定を優先順に減らした候補を調べる。
         diagnostic_seconds = min(DIAGNOSIS_SECONDS, seconds, max(0, _deadline - time.monotonic()) if _deadline is not None else DIAGNOSIS_SECONDS)
         if diagnostic_seconds > .01:
             result['diagnosis'] = solve(raw, seconds=diagnostic_seconds, seed=seed, allow_staffing_shortfall=True,
