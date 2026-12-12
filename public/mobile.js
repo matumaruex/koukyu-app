@@ -742,7 +742,19 @@ function overtimeGapNotice(){
  for(const item of items)box.append(el('p',item));
  return box;
 }
-function overtimeCycleSummary(){const s=schedule(),h=history(),short=d=>{const dt=dateAt(d);return `${dt.getUTCMonth()+1}/${dt.getUTCDate()}`;},found=[];for(const st of activeStaff()){if(st.type==='part'||!st.canOvertime)continue;for(const c of OvertimeCycles.scan(s.assignments[st.id],days(),d=>s.shiftRequests?.[st.id]?.[d]==='overtime'||s.locked?.[st.id]?.[d]==='overtime',h[st.id]))found.push({...c,name:st.name});}if(!found.length)return el('p','残の1サイクル1回：守れています','small ok-line');const total=found.reduce((t,c)=>t+c.count,0),meta=metadata(),reason=meta?.overtimeCycleExcess===total&&found.some(c=>!c.wishOnly)?' ・ 人数不足を減らすため':'';return el('p',`残の1サイクル1回：2回目が${total}件（${found.map(c=>`${c.name} ${short(c.start)}〜${short(c.end)}${c.wishOnly?'（希望・固定どおり）':''}`).join('、')}）${reason}`,'small');}
+function overtimeCycleSummary(){
+ const s=schedule(),h=history(),short=d=>{const dt=dateAt(d);return `${dt.getUTCMonth()+1}/${dt.getUTCDate()}`;},found=[],unknown=[];
+ for(const st of activeStaff()){
+  if(st.type==='part'||!st.canOvertime)continue;
+  // solver/input_data.py の history_verification と同じ。保存表でも当時の実績から判定する。
+  const past=h[st.id]||[];
+  if(past.length<7&&!past.some(v=>['off','nightOff','overtime'].includes(v)))unknown.push(st.name);
+  for(const c of OvertimeCycles.scan(s.assignments[st.id],days(),d=>s.shiftRequests?.[st.id]?.[d]==='overtime'||s.locked?.[st.id]?.[d]==='overtime',past))found.push({...c,name:st.name});
+ }
+ const note=unknown.length?`。前期からの持ち越しは未確認（${unknown.join('、')}）`:'';
+ if(!found.length)return note?el('p','残の1サイクル1回：入力範囲で超過なし'+note,'small danger'):el('p','残の1サイクル1回：守れています','small ok-line');
+ const total=found.reduce((t,c)=>t+c.count,0),meta=metadata(),reason=meta?.overtimeCycleExcess===total&&found.some(c=>!c.wishOnly)?' ・ 人数不足を減らすため':'';return el('p',`残の1サイクル1回：2回目が${total}件（${found.map(c=>`${c.name} ${short(c.start)}〜${short(c.end)}${c.wishOnly?'（希望・固定どおり）':''}`).join('、')}）${reason}${note}`,note?'small danger':'small');
+}
 // 保存時の条件でも手直しした最新の表でも、公休の実際のまとまりから再集計する。
 function consecutiveRestSummary(){
 const box=el('div',undefined,'consecutive-rest-summary'),staff=activeStaff().filter(st=>st.minConsecutiveRest||st.noConsecutiveRest);if(!staff.length)return box;

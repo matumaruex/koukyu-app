@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{harness}=require('./mobile_harness.cjs');
 const root=path.join(__dirname,'../../public');
 const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'full',monthlyDaysOff:9,nightShiftType:'all',canOvertime:true},{id:'b',name:'職員B',type:'full',monthlyDaysOff:9,nightShiftType:'all',canOvertime:true}],
- schedules:{'2026-10':{requests:{},assignments:{},history:{}}},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[0,0,0],maxReducedSundays:0}}};
+ schedules:{'2026-10':{requests:{},assignments:{},history:{a:Array(5).fill("off"),b:Array(5).fill("off")}}},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[0,0,0],maxReducedSundays:0}}};
 const every=node=>[node,...node.children.filter(v=>v&&typeof v==='object').flatMap(every)],find=(node,test)=>every(node).filter(test);
 (()=>{
  // まとめの数字：文字は従来の1行と同じで、数字を太字の要素に分ける。
@@ -23,10 +23,10 @@ const every=node=>[node,...node.children.filter(v=>v&&typeof v==='object').flatM
 
  // 画面と版：読み込みの番号をそろえ、下の4つの画面と設定・期間の部品を残す。
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8'),versions=[...html.matchAll(/\?v=(\d+)/g)].map(m=>m[1]);
- assert(versions.length>=10);assert.equal(new Set(versions).size,1);assert.equal(versions[0],'142');
+ assert(versions.length>=10);assert.equal(new Set(versions).size,1);assert.equal(versions[0],'143');
  assert.deepEqual([...html.matchAll(/data-tab="([^"]+)"/g)].map(m=>m[1]),['schedule','requests','staff','saved']);
  for(const id of ['settings','previous','next','month','period-label','notice','view','toast','dialog','dialog-body','import'])assert(html.includes(`id="${id}"`),id);
- assert(html.includes('<footer>公休表 3.124</footer>'));
+ assert(html.includes('<footer>公休表 3.125</footer>'));
  // 暗い配色は画面だけ（@media screen の中）。印刷の規則には入れない。
  const css=fs.readFileSync(path.join(root,'mobile.css'),'utf8'),start=css.indexOf('@media screen{'),theme=css.slice(start);
  assert(start>0);assert(theme.includes('.month-table td.wished{color:#bf2028;'));
