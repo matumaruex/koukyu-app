@@ -27,6 +27,11 @@ function harness(raw,options={}){
   localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>{if(options.quota)throw Error('Quota');values.set(k,v);},removeItem:k=>values.delete(k)},
   setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){},
   fetch:async(url,opts)=>{const body=JSON.parse(opts.body);calls.push(body);const response=options.response?await options.response(body,opts):{status:'UNKNOWN'};return {ok:true,json:async()=>response};}};
+ if(options.locks){
+  ctx.navigator.locks=options.locks;
+  ctx.document.body=new Element('body');
+  ctx.window.addEventListener=(type,fn)=>{ctx.window['on'+type]=fn;};
+ }
  vm.createContext(ctx);
  const root=path.join(__dirname,'../../public');
  vm.runInContext(fs.readFileSync(path.join(root,'consecutive-rest.js'),'utf8'),ctx);vm.runInContext(fs.readFileSync(path.join(root,'overtime-cycles.js'),'utf8'),ctx);

@@ -50,22 +50,72 @@ function paidLeaveAt(id,day){return (schedule().paidLeave?.[id]||[]).includes(da
 function shiftText(id,day,shift,full=false){if(shift==='off'&&paidLeaveAt(id,day))return full?'有（有給）':'有';return full?(LONG[shift]||'未入力'):(SHIFT[shift]||'・');}
 function checkInputBackup(v){if(!v||!Array.isArray(v.staff)||v.staff.length>40||!v.schedules||typeof v.schedules!=='object'||Array.isArray(v.schedules))throw Error('公休表のバックアップを選んでください。');const ids=new Set();for(const s of v.staff){if(!s||typeof s.id!=='string'||ids.has(s.id)||typeof s.name!=='string'||!['full','fulltime','part'].includes(s.type))throw Error('職員のデータを確認してください。');checkTeam(s.team);checkTeamGroup(s.teamGroup);if(s.dayShiftType!==undefined&&!Object.hasOwn(DAYTYPE,s.dayShiftType))throw Error('日勤の種類はA・B両方、Aのみ、Bのみから選んでください。');if(s.dayShiftFlexible!==undefined&&typeof s.dayShiftFlexible!=='boolean')throw Error('日勤の種類の例外の設定を確認してください。');if(s.excludedByDefault!==undefined&&typeof s.excludedByDefault!=='boolean')throw Error('職員の参加設定を確認してください。');if(s.excludeNightFromConsecutive!==undefined&&typeof s.excludeNightFromConsecutive!=='boolean')throw Error('夜勤の連勤設定を確認してください。');if(s.fixedDaysOff!==undefined&&typeof s.fixedDaysOff!=='boolean')throw Error('公休日数を固定する設定を確認してください。');if(s.noThreeEarly!==undefined&&typeof s.noThreeEarly!=='boolean')throw Error('A・A残の3連続禁止の設定を確認してください。');if(s.avoidIsolatedWork!==undefined&&typeof s.avoidIsolatedWork!=='boolean')throw Error('1日だけの出勤の設定を確認してください。');ConsecutiveRest.check(s.minConsecutiveRest);ConsecutiveRest.checkNone(s.noConsecutiveRest,s.minConsecutiveRest);if(s.nightRemainderPriority!==undefined&&typeof s.nightRemainderPriority!=='boolean')throw Error('夜勤の端数を優先する設定を確認してください。');OvertimePreference.check(s.overtimePreference);OvertimePreference.checkExact(s.overtimeExact);ids.add(s.id);}for(const[k,s]of Object.entries(v.schedules)){if(!/^\d{4}-\d{2}$/.test(k)||!s||typeof s!=='object'||!s.assignments||typeof s.assignments!=='object'||Array.isArray(s.assignments)||!s.requests||typeof s.requests!=='object'||Array.isArray(s.requests))throw Error('勤務表のデータを確認してください。');if(s.dailyRequiredStaff!==undefined){if(!s.dailyRequiredStaff||typeof s.dailyRequiredStaff!=='object'||Array.isArray(s.dailyRequiredStaff))throw Error('日ごとの必要人数を確認してください。');const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();for(const[d,v]of Object.entries(s.dailyRequiredStaff)){if(!/^[1-9]\d?$/.test(d)||Number(d)>n)throw Error('必要人数の日付を確認してください。');normalizeStaffing({requiredStaff:v});}}if(s.excludedStaff!==undefined&&(!Array.isArray(s.excludedStaff)||s.excludedStaff.some(id=>typeof id!=='string')||new Set(s.excludedStaff).size!==s.excludedStaff.length))throw Error('今期に入れる職員の設定を確認してください。');if(s.nightRestRequiredStaff!==undefined&&(!Array.isArray(s.nightRestRequiredStaff)||s.nightRestRequiredStaff.some(id=>typeof id!=='string')||new Set(s.nightRestRequiredStaff).size!==s.nightRestRequiredStaff.length))throw Error('希望休を夜勤後にする職員の設定を確認してください。');if(s.fairnessExcludedStaff!==undefined&&(!Array.isArray(s.fairnessExcludedStaff)||s.fairnessExcludedStaff.some(id=>typeof id!=='string')||new Set(s.fairnessExcludedStaff).size!==s.fairnessExcludedStaff.length))throw Error('公休を比較しない職員の設定を確認してください。');checkExcludedShifts(s,k);if(s.shiftRequests!==undefined){if(!s.shiftRequests||typeof s.shiftRequests!=='object'||Array.isArray(s.shiftRequests))throw Error('希望勤務のデータを確認してください。');const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();for(const row of Object.values(s.shiftRequests)){if(!row||typeof row!=='object'||Array.isArray(row))throw Error('希望勤務のデータを確認してください。');for(const[d,shift]of Object.entries(row))if(!/^[1-9]\d?$/.test(d)||Number(d)>n||!['early','late','overtime','night','part'].includes(shift))throw Error('希望勤務の日付と勤務を確認してください。');}}for(const field of ['adjustments','adjustmentDraft'])if(s[field]!==undefined){const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();checkAdjustments(s[field],n);}for(const field of ['history','locked'])if(s[field]!==undefined&&(!s[field]||typeof s[field]!=='object'||Array.isArray(s[field])))throw Error('前期の勤務と固定勤務を確認してください。');if(s.meta!=null&&(typeof s.meta!=='object'||Array.isArray(s.meta)))throw Error('表の計算結果を確認してください。');for(const [id,values] of Object.entries(s.history||{}))if(!Array.isArray(values)||![5,7].includes(values.length)||values.some(v=>!Object.hasOwn(SHIFT,v)))throw Error('前期の勤務5日分（旧データは7日分）を確認してください。');for(const row of Object.values(s.locked||{}))if(!row||typeof row!=='object'||Array.isArray(row)||Object.values(row).some(v=>!Object.hasOwn(SHIFT,v)))throw Error('固定勤務を確認してください。');if(s.requestReviewed!==undefined&&(!s.requestReviewed||typeof s.requestReviewed!=='object'||Array.isArray(s.requestReviewed)||Object.values(s.requestReviewed).some(v=>typeof v!=='boolean')))throw Error('希望休の確認状態を確認してください。');for(const r of Object.values(s.assignments))if(!r||typeof r!=='object'||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v)))throw Error('勤務表に不明な記号があります。');for(const r of Object.values(s.requests))if(!Array.isArray(r)||r.some(d=>!Number.isInteger(d)||d<1||d>31))throw Error('希望休の日付を確認してください。');validatePaidLeave(s,k);}const lastExport=[v.exportDate,v.lastExport].find(x=>typeof x==='string'&&!Number.isNaN(Date.parse(x)));return {staff:normalizeStaffTeams(v.staff),schedules:v.schedules,preferences:{maxExtraOffSpread:v.preferences?.maxExtraOffSpread===0?0:1,staffing:normalizeStaffing(v.preferences?.staffing)},...(lastExport?{lastExport}:{})};}
 function checkBackup(v){return RosterStorage.prepare(v,checkInputBackup);}
-try{const raw=localStorage.getItem(STORAGE)||localStorage.getItem('koukyu_v3_data');if(raw)data=checkBackup(JSON.parse(raw));else{const staff=JSON.parse(localStorage.getItem('koukyu_staff')||'[]'),schedules=JSON.parse(localStorage.getItem('koukyu_schedules')||'{}');data=checkBackup({staff,schedules});}}catch(e){state.loadError=true;state.error='保存データを読み取れませんでした。元のデータは消していません。「設定」からバックアップを読み込んでください。';}
+// 読み取った文字列をそのまま照合し、旧版や別の画面による更新も検知する。
+let storedInput,storedWork,editorReady=false,storageBlocked=false,editorLeft=false,releaseEditor;
+function stopEditing(message){
+ if(storageBlocked)return false;
+ storageBlocked=true;editorReady=false;state.storageError=message;
+ releaseEditor?.();notify(message);
+ if(document.body){
+  document.body.inert=false;
+  const box=el('dialog'),reload=el('button','再読み込み','primary wide');
+  box.setAttribute('aria-label','保存データの保護');
+  box.addEventListener('cancel',e=>e.preventDefault());
+  reload.onclick=()=>window.location.reload();
+  box.append(el('h2','この画面では編集できません'),el('p',message),reload);
+  document.body.append(box);box.showModal();
+ }
+ return false;
+}
+function storageCurrent(){
+ if(!editorReady||storageBlocked)return false;
+ if(localStorage.getItem(STORAGE)===storedInput&&localStorage.getItem(WORK_STORAGE)===storedWork)return true;
+ return stopEditing('別の画面で保存内容が変わったため、上書きを止めました。この画面の未保存の変更は反映されません。最新の内容を再読み込みしてください。');
+}
+function writeInput(text){
+ localStorage.setItem(STORAGE,text);storedInput=text;
+}
+function writeWork(text){
+ localStorage.setItem(WORK_STORAGE,text);storedWork=lastWork=text;
+}
+try{storedInput=localStorage.getItem(STORAGE);storedWork=localStorage.getItem(WORK_STORAGE);
+const raw=storedInput||localStorage.getItem('koukyu_v3_data');if(raw)data=checkBackup(JSON.parse(raw));else{const staff=JSON.parse(localStorage.getItem('koukyu_staff')||'[]'),schedules=JSON.parse(localStorage.getItem('koukyu_schedules')||'{}');data=checkBackup({staff,schedules});}}catch(e){state.loadError=true;state.error='保存データを読み取れませんでした。元のデータは消していません。「設定」からバックアップを読み込んでください。';}
 // 作業中の表は保存一覧とは別のキーに、期間ごとに最新の1つだけ残す（再読み込み対策）。
 // 条件が変わっても作成時の条件とともに残す。バックアップの書き出しには含めない。
 let lastWork=null;
-function restoreWork(){if(state.loadError)return;try{const work=JSON.parse(localStorage.getItem(WORK_STORAGE)||'null');if(!work||![1,2].includes(work.version)||!work.schedules||typeof work.schedules!=='object'||Array.isArray(work.schedules))return;for(const[k,w]of Object.entries(work.schedules)){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(k)||!w||typeof w.workSignature!=='string'||!w.assignments||typeof w.assignments!=='object'||Array.isArray(w.assignments)||Object.values(w.assignments).some(r=>!r||typeof r!=='object'||Array.isArray(r)||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v))))continue;const s=data.schedules[k]??={requests:{},assignments:{}};if(Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))continue;let snapshot;try{if(w.workSnapshot){snapshot=checkWorkSnapshot(w.workSnapshot,k);if(JSON.stringify(snapshot.schedule.assignments)!==JSON.stringify(w.assignments))continue;}}catch(e){continue;}s.assignments=w.assignments;s.workSignature=w.workSignature;if(typeof w.adjustmentOrigin==='string')s.adjustmentOrigin=w.adjustmentOrigin;if(w.nightGapSpacing===false)s.nightGapSpacing=false;if(snapshot)s.workSnapshot=snapshot;if(w.meta&&typeof w.meta==='object'&&!Array.isArray(w.meta))s.meta=w.meta;else delete s.meta;}if(typeof work.activePeriod==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(work.activePeriod)&&data.schedules[work.activePeriod]?.workSignature&&Object.values(data.schedules[work.activePeriod].assignments||{}).some(row=>Object.keys(row||{}).length))[state.year,state.month]=work.activePeriod.split('-').map(Number);lastWork=JSON.stringify(work);}catch(e){}}
+function restoreWork(){if(state.loadError)return;try{const work=JSON.parse(storedWork||'null');if(!work||![1,2].includes(work.version)||!work.schedules||typeof work.schedules!=='object'||Array.isArray(work.schedules))return;for(const[k,w]of Object.entries(work.schedules)){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(k)||!w||typeof w.workSignature!=='string'||!w.assignments||typeof w.assignments!=='object'||Array.isArray(w.assignments)||Object.values(w.assignments).some(r=>!r||typeof r!=='object'||Array.isArray(r)||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v))))continue;const s=data.schedules[k]??={requests:{},assignments:{}};if(Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))continue;let snapshot;try{if(w.workSnapshot){snapshot=checkWorkSnapshot(w.workSnapshot,k);if(JSON.stringify(snapshot.schedule.assignments)!==JSON.stringify(w.assignments))continue;}}catch(e){continue;}s.assignments=w.assignments;s.workSignature=w.workSignature;if(typeof w.adjustmentOrigin==='string')s.adjustmentOrigin=w.adjustmentOrigin;if(w.nightGapSpacing===false)s.nightGapSpacing=false;if(snapshot)s.workSnapshot=snapshot;if(w.meta&&typeof w.meta==='object'&&!Array.isArray(w.meta))s.meta=w.meta;else delete s.meta;}if(typeof work.activePeriod==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(work.activePeriod)&&data.schedules[work.activePeriod]?.workSignature&&Object.values(data.schedules[work.activePeriod].assignments||{}).some(row=>Object.keys(row||{}).length))[state.year,state.month]=work.activePeriod.split('-').map(Number);lastWork=JSON.stringify(work);}catch(e){}}
 // 表示を更新するたびに作業中の表を書き出す。計算中は前の表を残し、保存に失敗しても入力の保存には影響させない。
 function workStateText(){const schedules={};for(const[k,s]of Object.entries(data.schedules))if(s.workSignature&&Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))schedules[k]={assignments:s.assignments,workSignature:s.workSignature,...(typeof s.adjustmentOrigin==='string'?{adjustmentOrigin:s.adjustmentOrigin}:{}),meta:s.meta||null,...(s.nightGapSpacing===false?{nightGapSpacing:false}:{}),...(s.workSnapshot?{workSnapshot:s.workSnapshot}:{})};return JSON.stringify({version:2,activePeriod:key(),schedules});}
-function persistWork(){if(state.loadError||state.busy)return false;const text=workStateText();try{if(text!==lastWork){localStorage.setItem(WORK_STORAGE,text);lastWork=text;}if(state.workStorageErrors)delete state.workStorageErrors.normal;return true;}catch(e){state.workStorageErrors??={};state.workStorageErrors.normal='通常の作業表を一時保存できませんでした。必要な表は「この表を保存」で残してください。';return false;}}
+function persistWork(){if(state.loadError||state.busy)return false;const text=workStateText();try{if(!storageCurrent())return false;if(text!==lastWork)writeWork(text);if(state.workStorageErrors)delete state.workStorageErrors.normal;return true;}catch(e){state.workStorageErrors??={};state.workStorageErrors.normal='通常の作業表を一時保存できませんでした。必要な表は「この表を保存」で残してください。';return false;}}
 // 正本の切替は入力と作業表の両方を保存してから確定する。
-function persistOpenedTable(){let previousInput,wroteInput=false;try{const inputText=JSON.stringify(RosterStorage.persisted(data)),workText=workStateText();previousInput=localStorage.getItem(STORAGE);localStorage.setItem(STORAGE,inputText);wroteInput=true;localStorage.setItem(WORK_STORAGE,workText);lastWork=workText;state.storageError=null;if(state.workStorageErrors)delete state.workStorageErrors.normal;return true;}catch(e){try{if(wroteInput){if(previousInput===null)localStorage.removeItem(STORAGE);else localStorage.setItem(STORAGE,previousInput);}}catch(rollback){state.storageError='端末への保存と元の入力の復元に失敗しました。画面を閉じずにデータを書き出してください。';return false;}state.storageError='この端末に保存できないため、表の切り替えを中止しました。元の表を残しています。';return false;}}
+function persistOpenedTable(){
+ const previousInput=storedInput;
+ let wroteInput=false;
+ try{
+  const inputText=JSON.stringify(RosterStorage.persisted(data)),workText=workStateText();
+  if(!storageCurrent())return false;
+  writeInput(inputText);wroteInput=true;
+  if(!storageCurrent())return false;
+  writeWork(workText);state.storageError=null;
+  if(state.workStorageErrors)delete state.workStorageErrors.normal;
+  return true;
+ }catch(e){
+  try{
+   if(wroteInput){
+    if(!storageCurrent())return false;
+    if(previousInput===null){localStorage.removeItem(STORAGE);storedInput=null;}
+    else writeInput(previousInput);
+   }
+  }catch(rollback){state.storageError='端末への保存と元の入力の復元に失敗しました。画面を閉じずにデータを書き出してください。';return false;}
+  state.storageError='この端末に保存できないため、表の切り替えを中止しました。元の表を残しています。';return false;
+ }
+}
 
 restoreWork();
 function notify(text){$('notice').textContent=text;$('notice').hidden=!text;}
 // 保存の知らせは画面下に重ねて出し、カレンダーなどの位置を動かさない。
 function toast(text){const t=$('toast');if(!t)return;t.textContent=text;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true;},1800);}
-function save(silent=false){if(state.loadError)return false;try{localStorage.setItem(STORAGE,JSON.stringify(RosterStorage.persisted(data)));state.storageError=null;if(!silent)toast('この端末に保存しました');askPersist();return true;}catch(e){state.storageError='この端末に保存できませんでした。「設定」からデータを書き出して保管してください。';notify(state.storageError);return false;}}
+function save(silent=false){if(state.loadError)return false;try{const text=JSON.stringify(RosterStorage.persisted(data));if(!storageCurrent())return false;writeInput(text);state.storageError=null;if(!silent)toast('この端末に保存しました');askPersist();return true;}catch(e){state.storageError='この端末に保存できませんでした。「設定」からデータを書き出して保管してください。';notify(state.storageError);return false;}}
 function key(year=state.year,month=state.month){return `${year}-${String(month).padStart(2,'0')}`;}
 function days(year=state.year,month=state.month){return new Date(Date.UTC(year,month,0)).getUTCDate();}
 function dateAt(day,year=state.year,month=state.month){return new Date(Date.UTC(year,month-1,15+day));}
@@ -836,7 +886,7 @@ function errorsText(errors,map){const labels={adjustment:'調整指定と異な�
 function showCreationSection(id){const target=$(id);if(!target)return;target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});}
 async function generate(mode='new',allowShortfall=true,resumed=null){
 if(AutoRosterUI.active())return AutoRosterUI.generate();
-if(state.loadError||state.busy)return;ensureWorkSnapshot();persistWork();if(!activeStaff().length){state.error='今期に入れる職員を1人以上オンにしてください。';render();return;}
+if(state.loadError||state.busy||!editorReady)return;ensureWorkSnapshot();persistWork();if(storageBlocked)return;if(!activeStaff().length){state.error='今期に入れる職員を1人以上オンにしてください。';render();return;}
 const s=schedule(),payload=clone(inputData()),improve=mode==='improve'||mode===60,initial=improve&&!workChanged()&&(ready()||metadata()?.status==='DRAFT')?toRemote(s.assignments,payload.map):undefined,generation=state.generation=(state.generation||0)+1;
 const previous=hasTable();
 if(initial){
@@ -846,7 +896,7 @@ if(initial){
 }
 // 「作り直す前より」の比較は、さらに改善するを押す前の表を基準にする（自動の続き計算の途中の表とは比べない）。
 const startOvertime=resumed?.startOvertime??(initial?Object.values(initial).reduce((t,row)=>t+Object.values(row||{}).filter(k=>k==='overtime').length,0):null);
-const current=()=>state.generation===generation&&schedule()===s&&inputData().signature===payload.signature;
+const current=()=>editorReady&&state.generation===generation&&schedule()===s&&inputData().signature===payload.signature;
 clearTimeout(tableCheckTimer);tableCheck=null;state.error=null;state.failure=null;state.creationFailure=null;state.calculationLimit=initial?'追加改善の計算は最大約8分です。':'作成と自動の追加改善を合わせて最大約16分です。';state.progressStage='サーバーに作成を依頼しています。開始の確認まで、この画面でお待ちください。';notify('');busy(true);showCreationSection('creation-panel');
 try{
 let run;
@@ -884,7 +934,7 @@ else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConfli
  state.failure={title:Array.isArray(r.fixedGapConflicts)?'今回の残業配分では表を作れません':'この条件では表を作れません',notes:[first.lead],items,signature:payload.signature};}
 else if(r?.status==='UNKNOWN'){s.retryLong=payload.signature;state.error='時間内に表の成立を確認できませんでした。不可能と判定したわけではありません。';}
 else state.error=(r?.errors||[]).map(e=>typeof e==='string'?e:'入力を確認してください').join('／')||'今回の条件で表を作成できませんでした。';
-}catch(e){if(current())state.error=e.message;}finally{if(state.generation===generation){state.progressStage=null;if(state.backgroundJob&&state.backgroundJob!==state.receivedJob)BackgroundJob.clear(state.backgroundJob);state.backgroundJob=null;busy(false);showCreationSection(state.error?'notice':hasTable()?'roster-result':'creation-panel');}}
+}catch(e){if(current())state.error=e.message;}finally{if(state.generation===generation){state.progressStage=null;if(editorReady&&state.backgroundJob&&state.backgroundJob!==state.receivedJob)BackgroundJob.clear(state.backgroundJob);state.backgroundJob=null;busy(false);showCreationSection(state.error?'notice':hasTable()?'roster-result':'creation-panel');}}
 }
 
 // 条件と表の両方を照合し、変更中に戻った古い確認結果は採用しない。
@@ -914,7 +964,7 @@ async function validateCurrent(){
 if(state.loadError||state.busy||!hasTable()||workChanged())return;
 clearTimeout(tableCheckTimer);
 const payload=clone(inputData()),s=schedule(),assignments=clone(s.assignments),identity=tableCheckIdentity(),existing=metadata(),check={identity,status:'pending'};tableCheck=check;render();
-const current=()=>tableCheck===check&&!state.busy&&schedule()===s&&tableCheckIdentity()===identity;
+const current=()=>editorReady&&tableCheck===check&&!state.busy&&schedule()===s&&tableCheckIdentity()===identity;
 try{
 if(s.nightGapSpacing===false){delete payload.p.nightGapSpacing;payload.signature=workInputSignature(payload);}
 const r=await api({action:'validate',input:payload.p,assignments:toRemote(assignments,payload.map)},15000);
@@ -955,7 +1005,7 @@ function exportData(){const file=backupFile(),url=URL.createObjectURL(file);cons
 $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>20_000_000)throw Error('ファイルが大きすぎます。');const v=checkBackup(JSON.parse(await file.text()));if((data.staff.length||data.savedTables.length)&&!confirm('バックアップの職員・入力・保存一覧に切り替えますか？今のデータは先に書き出して保管してください。'))return;const oldData=data,oldLoadError=state.loadError;data=v;state.loadError=false;if(!save(true)){data=oldData;state.loadError=oldLoadError;render();return;}state.error=null;state.failure=null;clearTimeout(tableCheckTimer);tableCheck=null;$('dialog').close();render();toast('バックアップを読み込みました');}catch(e){notify(e?.name==='SyntaxError'?'ファイルを読み取れませんでした。公休表のバックアップ（.json）を選んでください。':e.message);}finally{e.target.value='';}};
 function changePeriod(delta){const d=new Date(Date.UTC(state.year,state.month-1+delta,1));state.year=d.getUTCFullYear();state.month=d.getUTCMonth()+1;state.day=1;state.error=null;notify('');render();}
 $('previous').onclick=()=>{if(!state.busy)changePeriod(-1);};$('next').onclick=()=>{if(!state.busy)changePeriod(1);};$('month').onchange=e=>{if(state.busy)return;const parts=e.target.value.split('-').map(Number);if(parts.length!==2||parts[0]<2000||parts[0]>2100||parts[1]<1||parts[1]>12){render();return;}[state.year,state.month]=parts;state.day=1;state.error=null;notify('');render();};$('settings').onclick=()=>{if(!state.busy)settings();};
-$('dialog').addEventListener('cancel',e=>{if(closeGuard&&!closeGuard())e.preventDefault();});if(!state.loadError){prepareWorkSnapshots();}if(!state.loadError&&!localStorage.getItem(STORAGE))save(true);render();
+$('dialog').addEventListener('cancel',e=>{if(closeGuard&&!closeGuard())e.preventDefault();});
 
 // 同じ端末に残した作成IDから結果を受け取る。
 function restoreBackgroundJob(){const job=BackgroundJob.load();if(!job||state.loadError||state.busy)return;
@@ -964,7 +1014,40 @@ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(job.period)||job.mode!=='normal')return;
 if(inputData().signature!==job.signature||JSON.stringify(schedule().assignments)!==job.tableSignature){state.error='作成開始後に条件または表が変わったため、結果を自動で上書きしません。';render();return;}
 render();generate(job.startOvertime!=null?'improve':'new',true,job);
 }
-restoreBackgroundJob();
+// Web Locks 対応環境では、初回の自動保存と途中復帰より先に編集権を確保する。
+function startEditor(){
+ if(storageBlocked)return;
+ editorReady=true;
+ if(!state.loadError){
+  if(!storageCurrent())return;
+  prepareWorkSnapshots();
+  if(!storedInput)save(true);
+ }
+ render();
+ if(!storageBlocked)restoreBackgroundJob();
+}
+function openEditor(){
+ window.addEventListener?.('storage',e=>{
+  if(editorReady&&(e.key===null||e.key===STORAGE||e.key===WORK_STORAGE))storageCurrent();
+ });
+ window.addEventListener?.('pagehide',()=>{
+  editorLeft=true;editorReady=false;releaseEditor?.();
+ });
+ window.addEventListener?.('pageshow',e=>{
+  if(e.persisted)stopEditing('前の画面に戻ったため、保存内容を再読み込みしてください。');
+ });
+ if(!navigator.locks?.request){startEditor();return;}
+ document.body.inert=true;
+ navigator.locks.request('koukyu-v4-editor',{ifAvailable:true},lock=>{
+  if(editorLeft||storageBlocked)return;
+  if(!lock)return stopEditing('公休表を別のタブまたはウィンドウで開いています。そちらで編集を続けるか、閉じてからこの画面を再読み込みしてください。');
+  const held=new Promise(resolve=>{releaseEditor=resolve;});
+  document.body.inert=false;
+  startEditor();
+  return held;
+ }).catch(()=>stopEditing('編集できるか確認できませんでした。ほかの公休表の画面を閉じて再読み込みしてください。'));
+}
+openEditor();
 
 // 調整指定は本来の希望と分離する。候補は採用操作まで正本に書き込まない。
 function checkAdjustments(value,n){if(!value||typeof value!=='object'||Array.isArray(value))throw Error('調整指定を確認してください。');for(const row of Object.values(value)){if(!row||typeof row!=='object'||Array.isArray(row))throw Error('調整指定を確認してください。');for(const[d,k]of Object.entries(row))if(!/^[1-9]\d?$/.test(d)||Number(d)>n||!Object.hasOwn(SHIFT,k))throw Error('調整指定の日付と勤務を確認してください。');}}
@@ -1008,7 +1091,7 @@ async function runAdjustment(seconds=15){
  const s=schedule(),payload=clone(inputData()),targets=adjustmentDraft(),identity=adjustmentIdentity(),generation=state.generation=(state.generation||0)+1;
  const remote={},active=new Set(Object.values(payload.map));for(const[id,row]of Object.entries(targets))if(Object.keys(row).length&&!active.has(id)){openAdjustment('対象外の職員への指定があります。解除するか、職員を今期の対象に戻してください。');return;}
  for(const[id,local]of Object.entries(payload.map))if(Object.keys(targets[local]||{}).length)remote[id]=targets[local];
- const current=()=>state.generation===generation&&schedule()===s&&adjustmentIdentity()===identity;
+ const current=()=>editorReady&&state.generation===generation&&schedule()===s&&adjustmentIdentity()===identity;
  $('dialog').close();state.error=null;state.calculationLimit='調整の計算は最大'+seconds+'秒です。';state.progressStage='元の表を残したまま、変更の少ない候補を探しています。画面を開いたままお待ちください。';busy(true);
  let result,error;
  try{result=await api({action:'adjust',input:payload.p,previousInput:previousAdjustmentInput(s,payload),baseAssignments:toRemote(s.assignments,payload.map),adjustments:remote,seconds,seed:state.draftSeed=(state.draftSeed||0)%1000+1});}catch(e){error=e.message;}
