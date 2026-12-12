@@ -153,8 +153,8 @@ def _solve_with_stop_rule(solver, model, min_seconds, after_first, *, tracker=No
 
 
 def _explain(model, dropped, night_missing, violations, violation_cap, seconds, seed, rest_shortfalls=()):
-    """作れないときだけ使う。夜勤を埋められない日 → 外す希望・固定 → 連休の不足 → 中間ルールの例外、の順に最小化する。
-    夜勤を埋められない日は、希望・固定をすべて外しても埋まらない日（職員の設定が原因）。"""
+    """作れないときだけ使う。夜勤の未配置日数 → 外す希望・固定 → 連休の不足 → 中間ルールの例外、の順に最小化する。
+    missingNights は候補内の未配置日。proven は優先順に沿った最少化の証明で、個別日の配置不能を示さない。"""
     rest_weight = violation_cap + 1
     keep_weight = (sum(target for _, target, _, _ in rest_shortfalls) + 1) * rest_weight
     night_weight = (len(dropped) + 1) * keep_weight

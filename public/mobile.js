@@ -382,13 +382,18 @@ const special=el('details'),dates=select(Array.from({length:days()},(_,i)=>[Stri
 function countsAt(day){const counts=[0,0,0];for(const st of activeStaff()){const k=schedule().assignments[st.id]?.[day],ranges={early:[420,960],late:[570,1110],overtime:[420,1110],night:[1020,1440],nightOff:[0,540]};let span=ranges[k];if(k==='part'){const minutes=t=>{const[h,m]=t.split(':').map(Number);return h*60+m;};if(st.startTime&&st.endTime)span=[minutes(st.startTime),minutes(st.endTime)];}if(span)[420,600,1065].forEach((t,i)=>counts[i]+=Number(span[0]<=t&&t<span[1]));}return counts;}
 // 連続する日付をまとめて「9月18日（金）〜9月20日（日）」のように示す。
 function daySpans(list){const out=[];let a=null,b=null;for(const d of [...list].sort((x,y)=>x-y)){if(b!==null&&d===b+1)b=d;else{if(a!==null)out.push(a===b?dateLabel(a):`${dateLabel(a)}〜${dateLabel(b)}`);a=b=d;}}if(a!==null)out.push(a===b?dateLabel(a):`${dateLabel(a)}〜${dateLabel(b)}`);return out.join('、');}
-// 作れないときの理由（サーバーの理由調べ）。夜勤を埋められない日と、外すと作れる最小の希望・固定。
+// 夜勤の未配置日は診断候補の一例。最少日数を証明しても日付ごとの可否は分からない。
 function diagnosisIssues(d,map){if(d?.status!=='EXPLAINED')return null;const name=id=>(data.staff.find(st=>st.id===map[id])?.name||'職員'),kind={excludeShift:w=>'除外希望「'+exclusionText([w.shift])+'」',request:w=>paidLeaveAt(map[w.staff],w.day)?'有給':'希望休',shiftRequest:w=>`希望勤務「${LONG[w.shift]||w.shift}」`,locked:w=>`固定した勤務「${LONG[w.shift]||w.shift}」`},nights=d.missingNights||[],wishes=d.droppedWishes||[],rests=d.restShortfalls||[],items=[];
-if(nights.length)items.push(`夜勤に入れる人がいない日：${daySpans(nights)}。希望を外しても埋まりません。職員の夜勤の設定（月〜木のみ等）や人数を確認してください。`);
+if(nights.length){
+ items.push(`この候補で夜勤が未配置の日：${daySpans(nights)}。配置を変えると、未配置の日が変わる場合があります。`);
+ if(wishes.length)items.push(`この候補で外した希望・固定は次の${wishes.length}件です。`);
+}
 for(const w of wishes)items.push(`${name(w.staff)} ${dateLabel(w.day)}の${kind[w.kind]?.(w)||'希望'}`);
 for(const r of rests)items.push(`${name(r.staff)}：連休${r.required}回必要ですが、希望・固定を優先した確認では${r.actual}回（${r.missing}回不足）。連休の回数や希望・固定を見直してください。`);
 if(!items.length)return null;
-const lead=rests.length?('希望・固定・夜勤・連休の条件がぶつかっています。'+(d.proven?'この優先順での不足回数の最少を確認しました。':'不足をさらに減らせるかは未確認です。')):nights.length?(wishes.length?`夜勤を埋められない日があります。そのうえで、次の${wishes.length}件の希望・固定もぶつかっています。`:'夜勤を埋められない日があります。'):`次の${wishes.length}件を外すと作れます${d.proven?'（外す件数が最も少ない組み合わせです）':''}。`;
+const lead=nights.length
+ ?(d.proven===true?`今回の診断条件では、夜勤の不足は最少で${nights.length}日です。`:`診断候補では夜勤が${nights.length}日不足しています。不足日数をさらに減らせるかは未確認です。`)
+ :rests.length?('希望・固定・夜勤・連休の条件がぶつかっています。'+(d.proven?'この優先順での不足回数の最少を確認しました。':'不足をさらに減らせるかは未確認です。')):`次の${wishes.length}件を外すと作れます${d.proven?'（外す件数が最も少ない組み合わせです）':''}。`;
 return {lead,items};}
 // 中間ルールの例外を1件ずつ説明する。
 function exceptionText(e,map){const name=(data.staff.find(s=>s.id===map[e.staff])?.name||'職員');
