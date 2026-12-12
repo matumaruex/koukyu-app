@@ -9,6 +9,7 @@ from .overtime_spacing import profile as spacing_profile, low_count_totals
 
 POLICY = 'quality-first-26'
 NIGHT_GAP_POLICY = 'quality-first-27'
+REMAINDER_POLICY = 'quality-first-28'
 AB_POLICY = 'quality-first-21'
 STAFFING_POLICY = 'quality-first-20'
 LEGACY_POLICY = 'quality-first-19'
@@ -16,6 +17,9 @@ CHECKPOINTS = (420, 600, 1065)
 
 
 def optimization_policy(p):
+    if any(st.get('nightRemainderPriority') and st['type'] != 'part' and st['nightShiftType'] != 'none'
+           for st in p['staff']):
+        return REMAINDER_POLICY
     if p.get('nightGapSpacing'):
         return NIGHT_GAP_POLICY
     if p.get('overtimeSpacing'):

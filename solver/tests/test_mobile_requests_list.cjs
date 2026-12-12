@@ -18,7 +18,10 @@ const row=(h,id)=>h.nodes.view.all('div').find(e=>e.className?.startsWith('staff
   mode(ex).value='exclude-'+kind;mode(ex).onchange();day(ex,12).click();
  }
  assert.deepEqual(ex.get('Object.values(inputData().p.excludedShifts)[0][12]'),['night','overtime']);
+ assert(ex.get('inputData().signature').startsWith('rules-3.123:'));
+ ex.eval("data.staff.find(st=>st.id==='b').nightRemainderPriority=false");
  assert(ex.get('inputData().signature').startsWith('rules-3.118:'));
+ ex.eval("data.staff.find(st=>st.id==='b').nightRemainderPriority=true");
  day(ex,12).click();assert.deepEqual(ex.get('schedule().excludedShifts.b[12]'),['night']);
  const restored=harness(null,{current:JSON.parse(ex.values.get('koukyu_v4_data'))});
  assert.deepEqual(restored.get('schedule().excludedShifts.b[12]'),['night']);

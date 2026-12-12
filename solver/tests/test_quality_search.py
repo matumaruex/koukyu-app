@@ -240,13 +240,23 @@ class CandidateProofTests(unittest.TestCase):
 
 
 class NightGapProofTests(unittest.TestCase):
+    def test_without_remainder_priority_keeps_existing_policy(self):
+        raw, before, _ = gap_swap_fixture()
+        for st in raw['staff']:
+            st['nightRemainderPriority'] = False
+        with patch('solver.engine.time.monotonic', return_value=100.0):
+            result = dispatch({'input': raw, 'seconds': .001, 'qualityFirst': True,
+                               'initialAssignments': before, 'improvementPass': True}, _deadline=99.99)
+        self.assertEqual(result['search']['resume']['optimizationPolicy'], 'quality-first-27')
+
     def test_new_creation_restarts_stale_resume_and_manual_improvement_rescores_baseline(self):
         raw, before, _ = gap_swap_fixture()
         old = {'stage': 'placement', 'idle': 600, 'proven': {'placement': True},
                'proofValues': {'placement': [1, 0, None, 0]}, 'preservedCommonExtraDaysOff': 1}
-        new_policies = {'optimizationPolicy': 'quality-first-27', 'nightDistributionPolicy': 'rolling-night-gap-2'}
+        new_policies = {'optimizationPolicy': 'quality-first-28', 'nightDistributionPolicy': 'rolling-night-gap-2'}
         for policies in ({'optimizationPolicy': 'quality-first-26', 'nightDistributionPolicy': WINDOW_NIGHT_POLICY},
                          dict(new_policies, optimizationPolicy='quality-first-26'),
+                         dict(new_policies, optimizationPolicy='quality-first-27'),
                          dict(new_policies, nightDistributionPolicy=WINDOW_NIGHT_POLICY), {}):
             for manual in (False, True):
                 with self.subTest(policies=policies, manual=manual), \
@@ -308,7 +318,7 @@ class NightGapProofTests(unittest.TestCase):
         self.assertEqual(info['resume']['stage'], 'placement')
         self.assertEqual(info['resume']['proven'], {'conditions': True, 'overtime': True})
         self.assertEqual(info['resume']['proofValues'], {'conditions': [1], 'overtime': [1, 0]})
-        self.assertEqual(info['resume']['optimizationPolicy'], 'quality-first-27')
+        self.assertEqual(info['resume']['optimizationPolicy'], 'quality-first-28')
         self.assertEqual(info['resume']['nightDistributionPolicy'], 'rolling-night-gap-2')
 
 
