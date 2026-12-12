@@ -88,7 +88,7 @@ function restoreWork(){if(state.loadError)return;try{const work=JSON.parse(store
 function workStateText(){const schedules={};for(const[k,s]of Object.entries(data.schedules))if(s.workSignature&&Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))schedules[k]={assignments:s.assignments,workSignature:s.workSignature,...(typeof s.adjustmentOrigin==='string'?{adjustmentOrigin:s.adjustmentOrigin}:{}),meta:s.meta||null,...(s.nightGapSpacing===false?{nightGapSpacing:false}:{}),...(s.workSnapshot?{workSnapshot:s.workSnapshot}:{})};return JSON.stringify({version:2,activePeriod:key(),schedules});}
 function persistWork(){if(state.loadError||state.busy)return false;const text=workStateText();try{if(!storageCurrent())return false;if(text!==lastWork)writeWork(text);if(state.workStorageErrors)delete state.workStorageErrors.normal;return true;}catch(e){state.workStorageErrors??={};state.workStorageErrors.normal='通常の作業表を一時保存できませんでした。必要な表は「この表を保存」で残してください。';return false;}}
 // 正本の切替は入力と作業表の両方を保存してから確定する。
-function persistOpenedTable(){
+function persistOpenedTable(failureMessage='この端末に保存できないため、表の切り替えを中止しました。元の表を残しています。'){
  const previousInput=storedInput;
  let wroteInput=false;
  try{
@@ -107,7 +107,7 @@ function persistOpenedTable(){
     else writeInput(previousInput);
    }
   }catch(rollback){state.storageError='端末への保存と元の入力の復元に失敗しました。画面を閉じずにデータを書き出してください。';return false;}
-  state.storageError='この端末に保存できないため、表の切り替えを中止しました。元の表を残しています。';return false;
+  state.storageError=failureMessage;return false;
  }
 }
 
@@ -906,8 +906,8 @@ if(!persistOpenedTable()){data=before;Object.assign(state,previous);render();ret
 
 // 勤務形態・夜勤の曜日・残の可否から、その日に入れる勤務（計算側と同じ条件）。
 function allowedShifts(st,d){if(st.type==='part')return ['off','part'];const a=['off','nightOff'],w=dateAt(d).getUTCDay();if(st.dayShiftType!=='late')a.push('early');if(st.dayShiftType!=='early')a.push('late');if(st.canOvertime)a.push('overtime');if(st.nightShiftType==='all'||(st.nightShiftType==='weekday'&&w>=1&&w<=4))a.push('night');return a;}
-function applyShiftEdit(st,day,shift,fixed){
-const s=schedule(),row=s.assignments[st.id]||{},pins=s.locked?.[st.id]||{},old=row[day];
+function applyShiftEdit(st,day,shift,fixed,s=schedule()){
+const row=s.assignments[st.id]||{},pins=s.locked?.[st.id]||{},old=row[day];
 if(old===shift&&Object.hasOwn(pins,day)===fixed)return {changed:false};
 const linked=[];
 if(old!==shift){
@@ -932,10 +932,24 @@ function editShift(st,day,returnToTable=null){const d=modal(`${st.name}・${date
 const warning=el('div');warning.setAttribute('role','alert');
 sel.onchange=fixed.onchange=()=>warning.replaceChildren();
 d.append(lab,el('p','固定は選んだ日だけに適用します。夜勤に変更すると、翌日は明け、翌々日は公休にします。明けに変更すると翌日を公休にします。期間をまたぐ場合は次期の作成時に引き継ぎます。変更後は編集した表の条件を確認します。','muted'),warning,button('変更を反映',async()=>{
- const result=applyShiftEdit(st,day,sel.value,fixed.checked);
+ if(!editorReady||state.busy||state.loadError||s!==sharedSchedule()||workChanged())return;
+ // 再試行中の選択と編集中の元表を分ける。検査中の元表も保存成功までは置き換えない。
+ const edited=clone(s),period=key();
+ const result=applyShiftEdit(st,day,sel.value,fixed.checked,edited);
  if(result.error){warning.replaceChildren(banner(result.error));return;}
  if(!result.changed){if(returnToTable)returnToTable();else $('dialog').close();return;}
- delete s.meta;s.workSignature=workInputSignature();save(true);
+ delete edited.meta;
+ data.schedules[period]=edited;
+ let saved=false;
+ try{
+  edited.workSignature=workInputSignature();
+  ensureWorkSnapshot();
+  saved=persistOpenedTable('勤務と固定を保存できませんでした。元の表を残しています。空き容量などを確認し、もう一度「変更を反映」を押してください。');
+ }finally{
+  if(!saved)data.schedules[period]=s;
+ }
+ if(!saved){warning.replaceChildren(banner(state.storageError));notify(state.storageError);return;}
+ askPersist();
  if(!returnToTable){$('dialog').close();await validateCurrent();return;}
  returnToTable();
  const landscapeHeading=d.children[0];
