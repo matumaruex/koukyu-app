@@ -140,6 +140,27 @@ function history(){const h={},manual=schedule().history||{};for(const st of acti
 function baseInputData(){const s=schedule(),h=history(),p={year:state.year,month:state.month,maxExtraOffSpread:data.preferences.maxExtraOffSpread,fairnessExcludedStaff:[],...normalizeStaffing(data.preferences.staffing),dailyRequiredStaff:clone(s.dailyRequiredStaff||{}),staff:[],requests:{},locked:{},history:{}},map={};[...activeStaff()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).forEach((st,i)=>{const id=`s${i}`;map[id]=st.id;const out={id};for(const f of ['type','nightShiftType','canOvertime','monthlyDaysOff','maxConsecutive','maxDaysPerWeek','allowConsecutivePlus1','startTime','endTime'])if(st[f]!==undefined)out[f]=st[f];if(st.type!=='part'&&st.dayShiftType&&st.dayShiftType!=='both'){out.dayShiftType=st.dayShiftType;if(st.dayShiftFlexible)out.dayShiftFlexible=true;}if(st.noThreeEarly&&st.type!=='part')out.noThreeEarly=true;if(st.excludeNightFromConsecutive&&st.type!=='part'&&st.nightShiftType!=='none')out.excludeNightFromConsecutive=true;if(st.fixedDaysOff&&!AutoRosterUI.active()&&s.creationMode!=='auto')out.fixedDaysOff=true;if(st.minConsecutiveRest)out.minConsecutiveRest=st.minConsecutiveRest;if(st.noConsecutiveRest)out.noConsecutiveRest=true;if(st.avoidIsolatedWork&&!AutoRosterUI.active()&&s.creationMode!=='auto')out.avoidIsolatedWork=true;if(st.nightRemainderPriority&&st.type!=='part'&&st.nightShiftType!=='none'&&!AutoRosterUI.active()&&s.creationMode!=='auto')out.nightRemainderPriority=true;if(st.type!=='part'&&st.canOvertime&&!AutoRosterUI.active()&&s.creationMode!=='auto'){if(st.overtimeExact!=null)out.overtimeExact=st.overtimeExact;else if(st.overtimePreference)out.overtimePreference=st.overtimePreference;}p.staff.push(out);if((s.fairnessExcludedStaff||[]).includes(st.id))p.fairnessExcludedStaff.push(id);p.requests[id]=s.requests[st.id]||[];if(s.locked?.[st.id])p.locked[id]=s.locked[st.id];if(h[st.id])p.history[id]=h[st.id];});const adjustments={};for(const[r,l]of Object.entries(map))if(Object.keys(s.adjustments?.[l]||{}).length)adjustments[r]=clone(s.adjustments[l]);if(Object.keys(adjustments).length)p.adjustments=adjustments;const wishes={};for(const[r,l]of Object.entries(map))if(Object.keys(s.shiftRequests?.[l]||{}).length)wishes[r]=clone(s.shiftRequests[l]);if(Object.keys(wishes).length)p.shiftRequests=wishes;const exclusions={};for(const[r,l]of Object.entries(map))if(Object.keys(s.excludedShifts?.[l]||{}).length)exclusions[r]=clone(s.excludedShifts[l]);if(Object.keys(exclusions).length)p.excludedShifts=exclusions;if(!AutoRosterUI.active()&&s.creationMode!=='auto'){if(p.staff.some(st=>st.minConsecutiveRest))p.restCountBalance=true;p.overtimeSpacing=true;if(!state.archiveView||(s.workSignature||s.meta?.signature||'').includes('"overtimeGapTiers":true'))p.overtimeGapTiers=true;if(!state.archiveView||(s.workSignature||s.meta?.signature||'').includes('"periodBalance":true'))p.periodBalance=true;if(p.periodBalance&&(!state.archiveView||(s.workSignature||s.meta?.signature||'').includes('"periodPreferenceTrade":true')))p.periodPreferenceTrade=true;p.abDistribution=true;p.staffingTargetFirst=true;p.overtimeCycleLimit=true;p.nightDistribution=true;if(!state.archiveView||s.nightGapSpacing!==false&&usesNightGapSpacing(s.workSignature||s.meta?.signature))p.nightGapSpacing=true;p.overtimeDistribution=true;p.excludeNightFromConsecutive=true;p.partWeeklyLimit=false;p.maxConsecutiveOff=3;}return {p,map,signature:(p.nightGapSpacing&&p.staff.some(st=>st.nightRemainderPriority)?'rules-3.123:':p.sundayReductionSlots?'rules-3.119:':p.excludedShifts?'rules-3.118:':p.staff.some(st=>st.overtimeExact!=null)?'rules-3.105:':state.archiveView&&!p.nightGapSpacing?'rules-3.103:':'rules-3.104:')+JSON.stringify(p)+'|staff:'+JSON.stringify(Object.values(map))};}
 function inputData(){return AutoRosterUI.inputData(baseInputData());}
 function toRemote(assignments,map){return Object.fromEntries(Object.entries(map).map(([r,l])=>[r,assignments[l]||{}]));}
+// solver/validator.py の構造検査と同じ範囲。勤務条件の検査は計算側で行う。
+function completeAssignments(rows,payload){
+ const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const ids=Object.keys(payload.map),n=days(payload.p.year,payload.p.month);
+ if(!record(rows)||!ids.length||Object.keys(rows).length!==ids.length)return false;
+ return ids.every(id=>{
+  const row=rows[id];
+  if(!Object.hasOwn(rows,id)||!record(row)||Object.keys(row).length!==n)return false;
+  for(let day=1;day<=n;day++){
+   if(!Object.hasOwn(row,day)||typeof row[day]!=='string'||!Object.hasOwn(SHIFT,row[day]))return false;
+  }
+  return true;
+ });
+}
+const tableStatus=r=>['OPTIMAL','FEASIBLE','DRAFT'].includes(r?.status);
+const incompleteResult='受け取った計算結果が不完全なため、表を更新しませんでした。';
+function completeRun(run,payload){
+ if(!run||run.stale||!Array.isArray(run.rounds)||!Number.isFinite(run.seconds)||run.seconds<0)return false;
+ if(run.best==null)return !tableStatus(run.last)&&!!(run.error||run.last?.status);
+ return tableStatus(run.best)&&completeAssignments(run.best.assignments,payload);
+}
 function fromRemote(assignments,map){return Object.fromEntries(Object.entries(map).map(([r,l])=>[l,assignments[r]]));}
 function windowNightSignature(signature){return signature.replace(/^rules-3\.104:/,'rules-3.103:').replace(',"nightGapSpacing":true','');}
 function workInputSignature(payload=inputData()){return schedule().nightGapSpacing===false?windowNightSignature(payload.signature):payload.signature;}
@@ -487,6 +508,9 @@ const pending=BackgroundJob.load();
 if(pending){
  if(pending.runId===state.receivedJob?.runId){
   c.append(el('p','完成した表をこの端末に保存できませんでした。空き容量を確保すると、保存を再試行できます。','muted'),button('作業表の保存を再試行',render,'secondary wide'));
+ }else if(jobMatches(pending)){
+  c.append(el('p','作成結果の受け取りが完了していません。再取得しても計算はやり直しません。','muted'),
+   button('作成結果を再取得する',restoreBackgroundJob,'secondary wide'));
  }else{
   c.append(el('p','以前の作成結果は条件や表が変わったため、自動で上書きしていません。新しく作る場合は、この結果の受け取りを取り消してください。','muted'));
  }
@@ -953,14 +977,25 @@ try{
 let run;
 if(['localhost','127.0.0.1','::1'].includes(window.location?.hostname)){
  state.progressStage='このPCで計算中です。完了まで画面を開いたままにしてください。';render();
- run=await CreationWorkflow.create({input:payload.p,initialAssignments:initial,request:opts=>api({...opts,allowStaffingShortfall:allowShortfall,allowNightShortfall:false,allowRuleExceptions:allowShortfall}),nextSeed:()=>state.draftSeed=(state.draftSeed||0)%1000+1,isCurrent:current,onImprove:()=>{state.progressStage='作成した表をもとに追加改善しています。';render();},onExtend:r=>{state.progressStage=progressText(r,r);render();}});
+ run=await CreationWorkflow.create({input:payload.p,initialAssignments:initial,request:async opts=>{
+  const result=await api({...opts,allowStaffingShortfall:allowShortfall,allowNightShortfall:false,allowRuleExceptions:allowShortfall});
+  // PCでは不完全な候補を次の計算の起点にも使わない。
+  if(tableStatus(result)&&!completeAssignments(result.assignments,payload))throw Error(incompleteResult);
+  return result;
+ },nextSeed:()=>state.draftSeed=(state.draftSeed||0)%1000+1,isCurrent:current,onImprove:()=>{state.progressStage='作成した表をもとに追加改善しています。';render();},onExtend:r=>{state.progressStage=progressText(r,r);render();}});
 }else{
  const job=resumed||await BackgroundJob.start({mode:'normal',input:payload.p,initialAssignments:initial},{mode:'normal',period:key(),signature:payload.signature,tableSignature:JSON.stringify(s.assignments),startOvertime},current);
  if(!current()){BackgroundJob.cancel(job);return;}state.backgroundJob=job;
  state.progressStage='画面を離れても作成を続けます。戻ると結果を確認できます。';render();
  run=await BackgroundJob.wait(job,{isCurrent:current,onWait:(offline,stage)=>{const label={conditions:'人数と夜勤',overtime:'必要人数の超過と残業の合計',overtime_fairness:'残業回数の公平さ',placement:'配置のバランス'}[stage];state.progressStage=offline?'通信が戻り次第、作成状況を確認します。':(stage==='improvement'?'作成した表をもとに追加改善しています。':label?'いまは'+label+'を調整中です。':'作成中です。')+'画面を離れても作成を続けます。';render();}});
 }
-if(run.stale||!current())return;
+if(!current())return;
+if(!completeRun(run,payload)){
+ // 未受領のままにして、同じ作成IDでの再取得・取消を可能にする。
+ state.backgroundJob=null;
+ state.error=incompleteResult;
+ return;
+}
 const r=run.best||run.last;
 const priorMeta=metadata(),priorRanked=s.nightGapSpacing!==false&&priorMeta?.allocation&&!oldRemainderProof(priorMeta)&&(!priorMeta.optimizationPolicy||normalProofApplies(priorMeta))?priorMeta:null;
 const baseline=initial&&(run.initialRank||(priorRanked?CreationWorkflow.rank(priorRanked):null));
@@ -974,7 +1009,13 @@ if(run.best&&baseline){
   return;
  }
 }
-if(run.best){RosterStorage.clearResult(s);s.assignments=fromRemote(r.assignments,payload.map);const {assignments,carryForward,...meta}=r;s.workSignature=payload.signature;s.adjustmentOrigin=payload.signature;s.meta={...meta,seconds:run.seconds,timing:{...r.timing,mode:'complete',maxSeconds:CreationWorkflow.MAX_SECONDS*(run.automaticImprovement?2:1)},workflow:{rounds:run.rounds,automaticExtended:run.rounds.length>1,done:run.done},signature:payload.signature,tableSignature:JSON.stringify(s.assignments)};{const allocation={...(s.meta.allocation||{})};delete allocation.before;delete allocation.overtimeReducedBy;if(startOvertime!==null&&Number.isInteger(allocation.overtimeTotal)){allocation.before={overtimeTotal:startOvertime};allocation.overtimeReducedBy=startOvertime-allocation.overtimeTotal;}s.meta.allocation=allocation;}state.receivedJob=state.backgroundJob;if(run.error)state.error='追加計算を完了できなかったため、確認済みの表を表示しています。';}
+if(run.best){
+ const rows=fromRemote(r.assignments,payload.map);
+ const {assignments,carryForward,...meta}=r;
+ const nextMeta={...meta,seconds:run.seconds,timing:{...r.timing,mode:'complete',maxSeconds:CreationWorkflow.MAX_SECONDS*(run.automaticImprovement?2:1)},workflow:{rounds:run.rounds,automaticExtended:run.rounds.length>1,done:run.done},signature:payload.signature,tableSignature:JSON.stringify(rows)};
+ RosterStorage.clearResult(s);
+ s.assignments=rows;s.workSignature=payload.signature;s.adjustmentOrigin=payload.signature;s.meta=nextMeta;
+ {const allocation={...(s.meta.allocation||{})};delete allocation.before;delete allocation.overtimeReducedBy;if(startOvertime!==null&&Number.isInteger(allocation.overtimeTotal)){allocation.before={overtimeTotal:startOvertime};allocation.overtimeReducedBy=startOvertime-allocation.overtimeTotal;}s.meta.allocation=allocation;}state.receivedJob=state.backgroundJob;if(run.error)state.error='追加計算を完了できなかったため、確認済みの表を表示しています。';}
 else if(previous&&(run.error||r?.status==='UNKNOWN')){state.error='計算を完了できなかったため、元の表を保持しました。';}
 else if(run.error)state.error=typeof run.error==='string'?run.error:run.error.message;
 else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConflicts,payload.map),diagnosisIssues(r.diagnosis,payload.map)].filter(Boolean);
@@ -1059,10 +1100,13 @@ $('previous').onclick=()=>{if(!state.busy)changePeriod(-1);};$('next').onclick=(
 $('dialog').addEventListener('cancel',e=>{if(closeGuard&&!closeGuard())e.preventDefault();});
 
 // 同じ端末に残した作成IDから結果を受け取る。
+function jobMatches(job){
+ return job.mode==='normal'&&job.period===key()&&inputData().signature===job.signature&&JSON.stringify(schedule().assignments)===job.tableSignature;
+}
 function restoreBackgroundJob(){const job=BackgroundJob.load();if(!job||state.loadError||state.busy)return;
 if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(job.period)||job.mode!=='normal')return;
 [state.year,state.month]=job.period.split('-').map(Number);state.mode='normal';state.tab='schedule';
-if(inputData().signature!==job.signature||JSON.stringify(schedule().assignments)!==job.tableSignature){state.error='作成開始後に条件または表が変わったため、結果を自動で上書きしません。';render();return;}
+if(!jobMatches(job)){state.error='作成開始後に条件または表が変わったため、結果を自動で上書きしません。';render();return;}
 render();generate(job.startOvertime!=null?'improve':'new',true,job);
 }
 // Web Locks 対応環境では、初回の自動保存と途中復帰より先に編集権を確保する。
@@ -1149,7 +1193,8 @@ async function runAdjustment(seconds=15){
  if(state.generation!==generation)return;
  const valid=current();state.progressStage=null;busy(false);if(!valid)return;
  if(error){openAdjustment(error+' 元の表は残っています。');return;}
- if(!result.assignments||!['OPTIMAL','FEASIBLE'].includes(result.status)){
+ if(!result||tableStatus(result)&&!completeAssignments(result.assignments,payload)){openAdjustment(incompleteResult);return;}
+ if(!['OPTIMAL','FEASIBLE'].includes(result.status)){
   const messages={INFEASIBLE:'今回の指定と勤務条件を同時に満たす候補は作れません。',UNKNOWN:'時間内に候補を見つけられませんでした。不可能と決まったわけではありません。',CONFLICT:'本来の希望または固定勤務と重なる指定があります。元の希望は変更していません。'};
   let detail='';if(result.conflicts?.length)detail=' '+result.conflicts.map(e=>(data.staff.find(st=>st.id===payload.map[e.staff])?.name||'職員')+' '+dateLabel(e.day)).join('、');
   if(result.status==='INFEASIBLE'&&result.conflictGroups?.length){

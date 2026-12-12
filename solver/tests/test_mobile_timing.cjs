@@ -1,8 +1,9 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 // 実画面で、続きの自動計算（段階が終わるまで・各回の上限8分）、送信する条件、失敗・悪化・古い応答の保護を確認する。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const raw={staff:[{id:'local',name:'職員',type:'full',nightShiftType:'all'}],schedules:{}};
-function result(ot,{done=false,stage='overtime',short}={}){return {status:short===undefined?'FEASIBLE':'DRAFT',assignments:{s0:{'1':'off'}},seconds:60,
+function result(ot,{done=false,stage='overtime',short}={}){return {status:short===undefined?'FEASIBLE':'DRAFT',assignments:fullMonth({s0:{'1':'off'}}),seconds:60,
  ...(short===undefined?{}:{staffingShortfallTotal:short}),
  allocation:{overtimeTotal:ot,nightSpread:0},search:{done,continueRecommended:!done,resume:done?null:{stage,idle:3,proven:{}}},boundaryComplete:true,optimizationPolicy:'quality-first-27'};}
 const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
@@ -23,7 +24,7 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
    const count=manual?3:4;assert.equal(h.calls.length,count);assert.equal(h.calls[0].adaptive,false);assert.equal(h.calls[0].qualityFirst,true);
    assert.equal(h.calls[0].allowStaffingShortfall,true);assert.equal(h.calls[0].allowNightShortfall,false);assert.equal(h.calls[0].allowRuleExceptions,true);
    assert.equal(!!h.calls[0].initialAssignments,existing&&mode==='improve');assert.equal(h.calls[0].resume,undefined);
-   assert.deepEqual(h.calls[1].initialAssignments,{s0:{'1':'off'}});
+   assert.deepEqual(h.calls[1].initialAssignments,fullMonth({s0:{'1':'off'}}));
    assert.deepEqual(h.calls[1].resume,{stage:'conditions',idle:3,proven:{}});assert.deepEqual(h.calls[2].resume,{stage:'overtime',idle:3,proven:{}});
    assert(progress.includes('画面を離れても作成を続けます'));
    assert.equal(h.calls.reduce((t,c)=>t+c.seconds,0),60*count);

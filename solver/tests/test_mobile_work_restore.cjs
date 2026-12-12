@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 // 作業中の表が開き直しても戻ること、条件が変わっても戻ること、固定したマスの表示を確認する。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const staff=[{id:'a',name:'職員A',type:'full',nightShiftType:'all',monthlyDaysOff:9,canOvertime:true},{id:'b',name:'職員B',type:'full',nightShiftType:'all',monthlyDaysOff:9}];
@@ -94,9 +95,9 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
  assert.equal(changed.get('hasTable()'),false);
 
  // 「新しく作る」の結果も、計算が終わった時点で残る。
- const made=harness(raw,{response:async p=>p.action==='validate'?{status:'VALID',validationErrors:[],boundaryComplete:true}:{status:'FEASIBLE',assignments:{s0:{'1':'early'},s1:{'1':'off'}},boundaryComplete:true,seconds:1}});
+ const made=harness(raw,{response:async p=>p.action==='validate'?{status:'VALID',validationErrors:[],boundaryComplete:true}:{status:'FEASIBLE',assignments:fullMonth({s0:{'1':'early'},s1:{'1':'off'}}),boundaryComplete:true,seconds:1}});
  await made.ctx.generate('new');
- assert.deepEqual(JSON.parse(made.values.get('koukyu_v4_work')).schedules['2026-10'].assignments.a,{'1':'early'});
+ assert.deepEqual(JSON.parse(made.values.get('koukyu_v4_work')).schedules['2026-10'].assignments.a,fullMonth({a:{'1':'early'}}).a);
  assert.equal(reopen(made).get('hasTable()'),true);
 
  // 条件を変えても表は残り、作成時の条件とともに復元する。

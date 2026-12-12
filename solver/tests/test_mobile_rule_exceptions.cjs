@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 // 中間ルール（連勤・日勤の種類）の設定、送信内容、例外の表示、手直し後の判定を確認する。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const staff=[{id:'a',name:'職員A',type:'full',nightShiftType:'all',monthlyDaysOff:9,canOvertime:true},{id:'b',name:'職員B',type:'full',nightShiftType:'all',monthlyDaysOff:9}];
@@ -20,7 +21,7 @@ const label=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.include
 
  // 作成結果の例外は一覧と点線枠で示す。
  const consecutive={code:'consecutive',staff:'s0',day:4,actual:4,limit:3,plusOne:false};
- const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:{s0:{'1':'early','2':'early','3':'early','4':'early'},s1:{'1':'off'}},seconds:3,ruleExceptions:[consecutive],exceptionCount:1,exceptionsProvenMinimum:true,validationErrors:[consecutive],allocation:{overtimeTotal:0,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});
+ const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:fullMonth({s0:{'1':'early','2':'early','3':'early','4':'early'},s1:{'1':'off'}}),seconds:3,ruleExceptions:[consecutive],exceptionCount:1,exceptionsProvenMinimum:true,validationErrors:[consecutive],allocation:{overtimeTotal:0,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});
  await made.ctx.generate();
  assert(made.nodes.view.text.includes('連勤・連休・夜勤の端数・日勤の種類の例外：1件'));
  assert(made.nodes.view.text.includes('職員A 10月19日（月）：4連勤目（上限3日）'));

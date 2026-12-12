@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const raw={schemaVersion:4,savedTables:[],staff:[
  {id:'a',name:'職員A',type:'full',nightShiftType:'all',monthlyDaysOff:9},
@@ -51,7 +52,7 @@ const storedTables=h=>({current:JSON.parse(h.values.get(dataKey)),stored:{[workK
  let sent;
  const remote=harness(null,{current:raw,backgroundActual:true,response:async p=>{
   if(p.action==='start'){sent=p.input;return {runId:'wrun_NEW'};}
-  return {status:'completed',result:{best:{status:'FEASIBLE',assignments:{s0:{'1':'off'},s1:{'1':'off'}},seconds:1,allocation:{overtimeTotal:0}},seconds:1,rounds:[],done:true}};
+  return {status:'completed',result:{best:{status:'FEASIBLE',assignments:fullMonth({s0:{'1':'off'},s1:{'1':'off'}}),seconds:1,allocation:{overtimeTotal:0}},seconds:1,rounds:[],done:true}};
  }});
  await remote.ctx.generate('new');
  assert.equal(sent.nightDistribution,true,'サーバーの継続計算にも同じ条件を渡す');

@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 // 有給は公休日数の内数。計算へは希望休として渡し、入力と表・保存で区別を保持する。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'full',monthlyDaysOff:9,fixedDaysOff:true,canOvertime:true,nightShiftType:'all'},{id:'b',name:'職員B',type:'part',monthlyDaysOff:11,nightShiftType:'none',startTime:'09:00',endTime:'17:00'}],schedules:{'2026-10':{requests:{a:[7]},assignments:{},history:{a:Array(5).fill('off')}}}};
@@ -17,7 +18,7 @@ const mode=h=>h.nodes['dialog-body'].all('select')[0];
  re.ctx.editRequests('b');assert(mode(re).children.some(e=>e.value==='paidLeave'));mode(re).value='paidLeave';mode(re).onchange();day(re,8).click();assert.deepEqual(re.get('schedule().requests.b'),[8]);assert.deepEqual(re.get('schedule().paidLeave.b'),[8]);await re.click('閉じる');
  // 9日の休みのうち2日だけを「有」と表示し、合計は9日。計算用の勤務キーはoffのまま。
  const rows={s0:Object.fromEntries(Array.from({length:31},(_,i)=>[String(i+1),i<9?'off':'early'])),s1:{'1':'part'}};
- const made=harness(null,{current:raw,response:async()=>({status:'FEASIBLE',seconds:3,assignments:rows,search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});made.eval("toggleRequest('a',7,'paidLeave');toggleRequest('a',8,'paidLeave')");await made.ctx.generate();assert.deepEqual(made.calls[0].input.requests.s0,[7,8]);assert(!Object.values(made.calls[0].input.shiftRequests||{}).some(row=>Object.values(row).includes('paidLeave')));
+ const made=harness(null,{current:raw,response:async()=>({status:'FEASIBLE',seconds:3,assignments:fullMonth(rows),search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});made.eval("toggleRequest('a',7,'paidLeave');toggleRequest('a',8,'paidLeave')");await made.ctx.generate();assert.deepEqual(made.calls[0].input.requests.s0,[7,8]);assert(!Object.values(made.calls[0].input.shiftRequests||{}).some(row=>Object.values(row).includes('paidLeave')));
  const table=made.nodes.view.all('table')[0],row=table.all('tr').find(r=>r.className==='roster-staff-row'),cells=row.children.slice(1,-5);assert.equal(cells.filter(c=>c.text==='有').length,2);assert.equal(cells.filter(c=>c.text==='公').length,7);assert.equal(row.children.at(-5).text,'9');assert(row.children.at(-5).attributes['aria-label'].includes('有給2日を含む'));assert.equal(made.get('schedule().assignments.a[7]'),'off');assert.deepEqual(made.get('countsAt(7)'),[0,0,0]);
  for(const t of made.nodes.view.all('table'))assert.equal(t.all('tr').find(r=>r.className==='roster-staff-row').children.slice(1,-5).filter(c=>c.text==='有').length,2);
  const restored=harness(null,{current:JSON.parse(made.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:made.values.get('koukyu_v4_work')}});assert.equal(restored.nodes.view.all('table')[0].all('tr').find(r=>r.className==='roster-staff-row').children.slice(1,-5).filter(c=>c.text==='有').length,2);

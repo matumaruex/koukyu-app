@@ -47,4 +47,9 @@ function harness(raw,options={}){
  vm.runInContext(`function testSavedSnapshot(record){const view=$('view');view.replaceChildren();withSavedTable(record,()=>{const panel=card();appendResultReports(panel);panel.append(monthTable(false,{onLandscape:()=>openLandscapeTable(record),reportsShown:true}));decorateRosterExplanations(panel);view.append(panel);const print=el('div',undefined,'print-only');print.append(monthTable());view.append(print);});}`,ctx);
  return {ctx,values,nodes,calls,confirmations,timers,eval:s=>vm.runInContext(s,ctx),get:s=>JSON.parse(vm.runInContext('JSON.stringify('+s+')',ctx)),click:async(name,where='dialog-body')=>{const button=nodes[where].all('button').find(e=>e.text===name);if(!button)throw Error('Missing button '+name+' in '+nodes[where].text);await button.click();}};
 }
-module.exports={harness,Element};
+// 正常な作成応答を模すテスト用。指定した職員の省略日だけを埋め、受信処理自体には介入しない。
+function fullMonth(rows,n=31,fill='off'){
+ const base=Object.fromEntries(Array.from({length:n},(_,i)=>[i+1,fill]));
+ return Object.fromEntries(Object.entries(rows).map(([id,row])=>[id,{...base,...row}]));
+}
+module.exports={harness,Element,fullMonth};

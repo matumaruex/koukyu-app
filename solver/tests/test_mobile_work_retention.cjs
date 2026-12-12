@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 // 編集・閉じる・再作成・保存の一連の操作で、表と作成時の条件を守る。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const notice='最新の条件とは異なる条件で作成した表です。';
@@ -15,7 +16,7 @@ function table(h,mode='normal'){
 const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data')),stored:{
  koukyu_v4_work:h.values.get('koukyu_v4_work'),koukyu_v4_auto_work:h.values.get('koukyu_v4_auto_work')}});
 function response(p){return {status:'FEASIBLE',seconds:.1,boundaryComplete:true,
- assignments:Object.fromEntries(p.input.staff.map(st=>[st.id,{'1':'off','7':'off'}])),
+ assignments:fullMonth(Object.fromEntries(p.input.staff.map(st=>[st.id,{'1':'off','7':'off'}]))),
  selectedQuota:Object.fromEntries(Object.entries(p.holidayPolicy||{}).map(([sid,q])=>[sid,q.target])),
  allocation:{overtimeTotal:0},overtimeFairness:{minimumSpreadProven:true},
  autoDone:true,autoReason:'quality_preserved',search:{done:true}};}

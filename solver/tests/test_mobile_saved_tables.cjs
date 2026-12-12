@@ -1,4 +1,5 @@
 'use strict';
+const {fullMonth}=require('./mobile_harness.cjs');
 const assert=require('node:assert/strict'),Storage=require('../../public/roster-storage.js'),{harness}=require('./mobile_harness.cjs');
 const staff=[{id:'a',name:'旧名A',type:'full',nightShiftType:'all',monthlyDaysOff:9,canOvertime:true},{id:'b',name:'職員B',type:'full',nightShiftType:'all',monthlyDaysOff:9}];
 const shifts=Object.fromEntries(['early','late','night','nightOff','off','overtime','part'].map(v=>[v,v]));
@@ -65,7 +66,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
  quota.eval("schedule().assignments={a:{'1':'off'}};schedule().workSignature=inputData().signature;saveTableDialog();");const before=quota.get('data.savedTables.length');await quota.click('保存する');assert.equal(quota.get('data.savedTables.length'),before);
  quota.eval('deleteSavedTable(data.savedTables[0].id)');assert.equal(quota.get('data.savedTables.length'),before);
  const id=h.get('data.savedTables.at(-1).id');h.eval('deleteSavedTable('+JSON.stringify(id)+')');assert.equal(h.get('data.savedTables.length'),4);assert.equal(JSON.parse(h.values.get('koukyu_v4_data')).savedTables.length,4);
- const draft=harness(raw,{response:async payload=>payload.action==='validate'?{status:'VALID',validationErrors:[],boundaryComplete:true}:{status:'DRAFT',assignments:{s0:{'1':'early'},s1:{'1':'off'}},unmetConditions:[{code:'coverage',day:1,time:420,actual:1,required:4}],boundaryComplete:true,optimizationPolicy:'quality-first-1'}});
+ const draft=harness(raw,{response:async payload=>payload.action==='validate'?{status:'VALID',validationErrors:[],boundaryComplete:true}:{status:'DRAFT',assignments:fullMonth({s0:{'1':'early'},s1:{'1':'off'}}),unmetConditions:[{code:'coverage',day:1,time:420,actual:1,required:4}],boundaryComplete:true,optimizationPolicy:'quality-first-1'}});
  draft.eval("schedule().assignments={a:{'1':'off'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'DRAFT',unmetConditions:[],boundaryComplete:true};");
  const archives=draft.get('data.savedTables');await draft.ctx.generate(15);assert.equal(draft.calls[0].initialAssignments,undefined);assert.equal(draft.calls[0].adaptive,false);
  assert.equal(draft.get("schedule().assignments.a['1']"),'early');assert.deepEqual(draft.get('data.savedTables'),archives);assert.deepEqual(draft.get('history().a'),manual);assert.equal(draft.confirmations.length,0);
