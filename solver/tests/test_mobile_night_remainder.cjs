@@ -15,7 +15,7 @@ const box=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.includes(
  assert.equal(h.get('data.staff[0].nightRemainderPriority'),true);
  h.eval("setTab('schedule')");
  assert.equal(h.get('inputData().p.staff[0].nightRemainderPriority'),true);assert.notEqual(h.get('inputData().signature'),before);
- assert(h.get('inputData().signature').startsWith('rules-3.104:'));
+ assert(h.get('inputData().signature').startsWith('rules-3.123:'));
  h.eval("editStaff(data.staff[2])");assert.equal(box(h,'多いほうの回数を優先').hidden,true);
  h.eval("editStaff(data.staff[0])");const night=h.nodes['dialog-body'].all('select').find(s=>s.children.some(o=>o.text==='いつでも可'));
  night.value='none';night.onchange();assert.equal(box(h,'多いほうの回数を優先').hidden,true);
@@ -26,7 +26,7 @@ const box=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.includes(
  const prio={...raw,staff:[{...raw.staff[0],nightRemainderPriority:true},raw.staff[1],raw.staff[2]]};
  const err={code:'night_remainder',staff:'s1',actual:16,fair:15,count:1,priority:false,exceptions:1};
  const rows={s0:Object.fromEntries(Array.from({length:15},(_,i)=>[String(i*2+1),'night'])),s1:Object.fromEntries(Array.from({length:16},(_,i)=>[String(i*2+(i<15?2:1)),'night'])),s2:{'1':'off'}};
- const made=harness(prio,{response:async()=>({status:'FEASIBLE',assignments:rows,seconds:3,ruleExceptions:[err],exceptionCount:0,nightRemainderExceptions:1,nightRemainder:{priorityStaff:['s0'],base:15,extras:1,exceptions:1,proven:true},validationErrors:[err],allocation:{overtimeTotal:0,nightSpread:1},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});
+ const made=harness(prio,{response:async()=>({status:'FEASIBLE',assignments:rows,seconds:3,ruleExceptions:[err],exceptionCount:0,nightRemainderExceptions:1,nightRemainder:{priorityStaff:['s0'],base:15,extras:1,exceptions:1,proven:true},validationErrors:[err],allocation:{overtimeTotal:0,nightSpread:1},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-28'})});
  await made.ctx.generate();
  assert.equal(made.calls[0].input.staff[0].nightRemainderPriority,true);
  const text=made.nodes.view.text;
@@ -34,6 +34,23 @@ const box=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.includes(
  assert(text.includes('連勤・連休・夜勤の端数・日勤の種類の例外：1件'));assert(text.includes('最少を確認済み'));
  assert(text.includes('職員B：夜勤16回（端数を優先する人ではないため目安は15回）'));
 
+ // 旧表は残す。旧版の最適判定で追加改善を止めず、保存当時の表示でも最少と断定しない。
+ made.eval("schedule().meta.status='OPTIMAL';render()");
+ assert(!made.nodes.view.text.includes('さらに改善する'));
+ const stored=Object.fromEntries(made.values),work=JSON.parse(stored.koukyu_v4_work),w=work.schedules['2026-10'];
+ w.workSignature=w.workSignature.replace('rules-3.123:','rules-3.104:');
+ w.meta.signature=w.workSignature;w.meta.optimizationPolicy='quality-first-27';
+ w.workSnapshot.schedule.meta=structuredClone(w.meta);w.workSnapshot.schedule.workSignature=w.workSignature;
+ stored.koukyu_v4_work=JSON.stringify(work);
+ const restored=harness(null,{stored});
+ assert(restored.get('hasTable()')&&!restored.get('workChanged()'));
+ assert(restored.nodes.view.text.includes('さらに改善する'));
+ assert(!restored.nodes.view.text.includes('最少を確認済み'));
+ assert(restored.nodes.view.text.includes('旧版の表'));
+ restored.ctx.old=w.workSnapshot;restored.eval('testSavedSnapshot(old)');
+ assert(!restored.nodes.view.text.includes('最少を確認済み'));
+ assert(restored.nodes.view.text.includes('職員B：夜勤16回'));
+ assert.equal(restored.calls.length,0);
  // 手直しで端数がほかの人へ行った場合は、条件違反ではなく例外として表を保つ。
  const edit=harness(prio,{response:async()=>({status:'INVALID',validationErrors:[err],boundaryComplete:true})});
  edit.eval("schedule().assignments={a:{'1':'night'},b:{'1':'off'},c:{'1':'off'}};schedule().workSignature=inputData().signature;");await edit.ctx.validateCurrent();

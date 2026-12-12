@@ -13,7 +13,7 @@ from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
 from . import ab_distribution, night_distribution, overtime_spacing
 from .background_normal import allocation_rank
-from .allocation import covers, metrics, weights, quality_value, minor_unit, optimization_policy, overtime_scales
+from .allocation import covers, metrics, weights, quality_value, minor_unit, optimization_policy, overtime_scales, REMAINDER_POLICY
 from .night_preferences import report as preference_report
 from . import period_balance
 from .night_distribution import build as distribution_build, report as distribution_report
@@ -204,8 +204,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
 
     night_policy = night_distribution.policy(p)
     current_policy = optimization_policy(p)
+    needs_policy = p['nightGapSpacing'] or current_policy == REMAINDER_POLICY
     if resume is not None and (resume.get('nightDistributionPolicy') != night_policy
-                               or resume.get('optimizationPolicy', None if p['nightGapSpacing'] else current_policy) != current_policy):
+                               or resume.get('optimizationPolicy', None if needs_policy else current_policy) != current_policy):
         if p['nightGapSpacing']:
             # 旧方式の新規作成はやり直し、手動改善の比較元は現在の条件で採点する。
             resume = None
@@ -966,47 +967,49 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     'search': {'stages': [], 'done': False, 'continueRecommended': True, 'resume': None, 'reason': 'rest_unconfirmed'},
                     'explanation': '連休なしの設定を守れるか、時間内に確認できませんでした。不可能と判定したわけではありません。'}
         seconds = max(.000001, seconds - rest_proof_seconds)
-    night_minimum = night_proof_seconds = None
+    def use_proof_candidate(proof):
+        # 旧表が上位の最少件数を満たさないとき、下位の目的値や証明を制約に持ち込まない。
+        nonlocal initial_assignments, initial_metric, initial_shortage, initial_priority, repaired_initial, resume
+        initial_assignments = extract(proof)
+        initial_metric = metrics(p, initial_assignments)
+        initial_shortage = sum(e['required'] - e['actual'] for e in validate(raw, initial_assignments)
+                               if e['code'] in ('coverage', 'night_coverage'))
+        initial_priority = priority_of(initial_assignments)
+        repaired_initial = True
+        resume = None
+
+    rule_minimum = night_minimum = night_proof_seconds = None
     if night_excess and allow_rule_exceptions:
-        # 夜勤の端数優先も「見つけられなかった」では破らない。優先順位は 連休なし（固定済み）→ 連勤・日勤の種類 → 端数。
-        # まず連勤・日勤の種類の例外を0件にした範囲で端数の超過の最少を証明する（普通の月はこれですぐ確定する）。
-        # その範囲で表がない・確かめられない月だけ、連勤などの例外を許した範囲で最少を証明する。
-        # 連勤の例外そのものの最少証明は求めない（従来どおり）。証明した最少を上限として固定する。
-        total_over = sum(night_excess)
-        strict = model.new_bool_var('night_remainder_without_exceptions')
-        if rule_violations:
-            model.add(sum(rule_violations) == 0).only_enforce_if(strict)
-        night_proof_seconds, proof_status = 0, cp_model.UNKNOWN
-        attempts = ([True] if rule_violations else []) + [False]
-        for index, without_exceptions in enumerate(attempts):
-            budget = search_budget(min(REMAINDER_STRICT_SECONDS if without_exceptions and len(attempts) > 1 else REST_PROOF_SECONDS,
-                                       REST_PROOF_SECONDS - night_proof_seconds, seconds - night_proof_seconds))
-            if budget <= 0.01:
-                break
-            model.minimize(total_over)
-            model.clear_assumptions()
-            if without_exceptions:
-                model.add_assumptions([strict])
+        # 夜勤は毎日1人なので実際の超過の合計は最大n。連勤・逆日勤の1件を
+        # 端数の改善で相殺できない重みにし、この順で両方の最少を一度に証明する。
+        total_rules, total_over = sum(rule_violations), sum(night_excess)
+        model.minimize(total_rules * (n + 1) + total_over)
+        if initial_assignments is not None:
+            for (sid, d, shift), variable in x.items():
+                model.add_hint(variable, int(initial_assignments[sid][str(d + 1)] == shift))
+        proof = cp_model.CpSolver()
+        proof.parameters.max_time_in_seconds = search_budget(min(REST_PROOF_SECONDS, seconds))
+        proof.parameters.random_seed = seed
+        proof.parameters.num_search_workers = SEARCH_WORKERS
+        proof_status = proof.solve(model)
+        model.clear_hints()
+        night_proof_seconds = proof.wall_time
+        if proof_status == cp_model.OPTIMAL or (proof_status == cp_model.FEASIBLE and proof.objective_value == 0):
+            rule_minimum = int(proof.value(total_rules))
+            night_minimum = int(proof.value(total_over))
+            model.add(total_rules <= rule_minimum)
+            model.add(total_over <= night_minimum)
             if initial_assignments is not None:
-                for (sid, d, shift), variable in x.items():
-                    model.add_hint(variable, int(initial_assignments[sid][str(d + 1)] == shift))
-            proof = cp_model.CpSolver()
-            proof.parameters.max_time_in_seconds = budget
-            proof.parameters.random_seed = seed
-            proof.parameters.num_search_workers = SEARCH_WORKERS
-            proof_status = proof.solve(model)
-            model.clear_hints()
-            model.clear_assumptions()
-            night_proof_seconds += proof.wall_time
-            if proof_status == cp_model.OPTIMAL:
-                night_minimum = int(round(proof.objective_value))
-                model.add(total_over <= night_minimum)
-                break
-        if night_minimum is None and proof_status != cp_model.INFEASIBLE:
+                errors = validate(raw, initial_assignments)
+                if (exceptions_of(errors) != rule_minimum
+                        or night_remainder_report(p, initial_assignments)['excess'] != night_minimum
+                        or (rest_minimum is not None and rest_exception_count(errors) != rest_minimum)):
+                    use_proof_candidate(proof)
+        elif proof_status != cp_model.INFEASIBLE:
             return {'status': 'UNKNOWN', 'seconds': round(night_proof_seconds + (rest_proof_seconds or 0), 3), 'boundaryComplete': p['boundaryComplete'],
                     'timing': {'mode': 'quality' if quality_first else 'full', 'maxSeconds': requested_seconds, 'reason': 'night_remainder_unconfirmed'},
                     'search': {'stages': [], 'done': False, 'continueRecommended': True, 'resume': None, 'reason': 'night_remainder_unconfirmed'},
-                    'explanation': '夜勤の端数を優先する人へ回せるか、時間内に確認できませんでした。不可能と判定したわけではありません。'}
+                    'explanation': '連勤・日勤の種類と夜勤端数の例外の最少回数を、時間内に確認できませんでした。不可能と判定したわけではありません。'}
         seconds = max(.000001, seconds - night_proof_seconds)
     balance_minimum = balance_proof_seconds = None
     balance_strict = False
@@ -1017,7 +1020,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         if rule_violations:
             model.add(sum(rule_violations) == 0).only_enforce_if(strict)
         balance_proof_seconds, proof_status = 0, cp_model.UNKNOWN
-        attempts = ([True] if rule_violations else []) + [False]
+        attempts = ([True] if rule_violations and rule_minimum is None else []) + [False]
         for without_exceptions in attempts:
             budget = search_budget(min(REMAINDER_STRICT_SECONDS if without_exceptions and len(attempts) > 1 else REST_PROOF_SECONDS,
                                        REST_PROOF_SECONDS - balance_proof_seconds, seconds - balance_proof_seconds))
@@ -1041,7 +1044,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             if proof_status == cp_model.OPTIMAL:
                 balance_minimum = int(round(proof.objective_value))
                 # 連勤などの例外0件の範囲で確かめた最少なら、表は必ずこの値に届く（例外は差より上の優先順位）。
-                balance_strict = without_exceptions or not rule_violations
+                balance_strict = rule_minimum is not None or without_exceptions or not rule_violations
                 break
         if balance_minimum is None and proof_status != cp_model.INFEASIBLE:
             return {'status': 'UNKNOWN', 'seconds': round(balance_proof_seconds + (rest_proof_seconds or 0) + (night_proof_seconds or 0), 3),
@@ -1082,15 +1085,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             streak_minimum = int(proof.value(sum(rest_streaks))) if rest_streaks else None
             model.add(isolated_scope <= isolated_scope_value)
             if initial_assignments is not None and arrangement_of(initial_assignments) != isolated_scope_value:
-                # 旧表が新しい最少の範囲に入らない場合は、証明に使った実在の候補から再開する。
-                # 旧表の人数不足・残業・段階の証明で、この上位の改善を塞がない。
-                initial_assignments = extract(proof)
-                initial_metric = metrics(p, initial_assignments)
-                initial_shortage = sum(e['required'] - e['actual'] for e in validate(raw, initial_assignments)
-                                       if e['code'] in ('coverage', 'night_coverage'))
-                initial_priority = priority_of(initial_assignments)
-                repaired_initial = True
-                resume = None
+                use_proof_candidate(proof)
         elif proof_status != cp_model.INFEASIBLE:
             return {'status': 'UNKNOWN', 'seconds': round(isolated_proof_seconds + (rest_proof_seconds or 0) + (night_proof_seconds or 0) + (balance_proof_seconds or 0), 3),
                     'boundaryComplete': p['boundaryComplete'],
@@ -1165,7 +1160,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             **({'staffingTargetFirst': True} if p['staffingTargetFirst'] else {}),
             **({'restBalancePolicy': 'actual-rest-1'} if p['restCountBalance'] else {}),
             **({'nightDistributionPolicy': night_policy} if night_policy else {}),
-            **({'optimizationPolicy': current_policy} if p['nightGapSpacing'] else {}),
+            **({'optimizationPolicy': current_policy} if needs_policy else {}),
             **({'overtimeDistributionPolicy': overtime_policy} if overtime_policy else {}),
             **({'nightConsecutivePolicy': 'exclude-night-1'} if p['excludeNightFromConsecutive'] else {}),
             **({'restStreakPolicy': streak_policy} if streak_policy else {}),
@@ -1386,11 +1381,12 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         result['noConsecutiveRest'] = {'minimum': rest_minimum, 'proven': True, 'seconds': round(rest_proof_seconds, 3)}
     remainder = night_remainder_report(p, assignments) if remainder_plan else None
     if remainder is not None:
-        if night_minimum is not None and remainder['excess'] > night_minimum:
+        if night_minimum is not None and (remainder['excess'] != night_minimum
+                                         or exceptions_of(errors) != rule_minimum):
             # 証明した最少を超える端数の表は採用しない（元の表を保持した場合も含む）。
             return {'status': 'UNKNOWN', 'seconds': result['seconds'], 'boundaryComplete': p['boundaryComplete'],
                     'search': {'stages': [], 'done': False, 'continueRecommended': True, 'resume': None, 'reason': 'night_remainder_unconfirmed'},
-                    'explanation': '夜勤の端数が最少と確認できない表は採用しません。'}
+                    'explanation': '連勤・日勤の種類と夜勤端数の例外が最少と確認できない表は採用しません。'}
         result['nightRemainder'] = {'priorityStaff': remainder['priority'], 'base': remainder['base'],
                                     'extras': remainder['extras'], 'counts': remainder['counts'],
                                     'excess': remainder['excess'], 'allowance': remainder['allowance'],
@@ -1439,7 +1435,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         # 連休なしの例外も一覧に入れるが、回数は restExceptionCount に分けて数える（最初に最少を証明済み）。
         result['ruleExceptions'] = exceptions
         result['exceptionCount'] = exception_count(p, exceptions)
-        result['exceptionsProvenMinimum'] = bool(priority_proven or not result['exceptionCount'])
+        result['exceptionsProvenMinimum'] = bool(rule_minimum is not None or priority_proven or not result['exceptionCount'])
         if rest_count:
             result['restExceptionCount'] = rest_count
             result['restExceptionsProvenMinimum'] = True
