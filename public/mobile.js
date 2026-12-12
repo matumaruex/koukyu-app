@@ -782,15 +782,35 @@ if(!persistOpenedTable()){data=before;Object.assign(state,previous);render();ret
 // 勤務形態・夜勤の曜日・残の可否から、その日に入れる勤務（計算側と同じ条件）。
 function allowedShifts(st,d){if(st.type==='part')return ['off','part'];const a=['off','nightOff'],w=dateAt(d).getUTCDay();if(st.dayShiftType!=='late')a.push('early');if(st.dayShiftType!=='early')a.push('late');if(st.canOvertime)a.push('overtime');if(st.nightShiftType==='all'||(st.nightShiftType==='weekday'&&w>=1&&w<=4))a.push('night');return a;}
 function applyShiftEdit(st,day,shift,fixed){
-const s=schedule();s.assignments[st.id]??={};s.locked??={};s.locked[st.id]??={};
-const row=s.assignments[st.id],old=row[day];
-const put=(date,value)=>{if(date>days())return;row[date]=value;if(fixed)s.locked[st.id][date]=value;else delete s.locked[st.id][date];};
-put(day,shift);
-if(shift==='night'){put(day+1,'nightOff');put(day+2,'off');}
-else if(shift==='nightOff')put(day+1,'off');
-else if(old==='night'&&row[day+1]==='nightOff')put(day+1,'off');
+const s=schedule(),row=s.assignments[st.id]||{},pins=s.locked?.[st.id]||{},old=row[day];
+if(old===shift&&Object.hasOwn(pins,day)===fixed)return {changed:false};
+const linked=[];
+if(old!==shift){
+ if(shift==='night')linked.push([day+1,'nightOff'],[day+2,'off']);
+ else if(shift==='nightOff'||(old==='night'&&row[day+1]==='nightOff'))linked.push([day+1,'off']);
 }
-function editShift(st,day,returnToTable=null){const d=modal(`${st.name}・${dateLabel(day)}`),s=schedule(),current=s.assignments[st.id]?.[day]||'off',ok=allowedShifts(st,day),sel=select(Object.entries(LONG).filter(([k])=>ok.includes(k)||k===current).map(([k,label])=>[k,(k==='off'?shiftText(st.id,day,k,true):label)+(k===current&&!ok.includes(k)?'（現在の勤務・設定に合いません）':'')]),current);if(exclusionsAt(st.id,day).length)d.append(el('p','除外希望：'+exclusionText(exclusionsAt(st.id,day)),'small'));d.append(field('勤務',sel));if(!ok.includes(current))d.append(banner('現在の勤務は、この職員の勤務条件に合いません。勤務を変更してください。'));const fixed=input('checkbox','');fixed.checked=Object.hasOwn(s.locked?.[st.id]||{},day);const lab=el('label',AutoRosterUI.active()?'次の作成でも固定する（両方の方式に適用）':'再作成してもこの勤務を残す','check');lab.prepend(fixed);d.append(lab,el('p','夜勤に変更すると、翌日は明け、翌々日は公休にします。明けに変更すると翌日を公休にします。期間をまたぐ場合は次期の作成時に引き継ぎます。変更後は編集した表の条件を確認します。','muted'),button('変更を反映',async()=>{applyShiftEdit(st,day,sel.value,fixed.checked);delete s.meta;s.workSignature=workInputSignature();save(true);
+// 当日も含めて、連動先の固定をすべて確認してから書き込む。
+const changes=linked.filter(([date])=>date<=days());
+const conflicts=changes.filter(([date,value])=>Object.hasOwn(pins,date)&&pins[date]!==value);
+if(conflicts.length){
+ const details=conflicts.map(([date,value])=>`${dateLabel(date)}：${LONG[pins[date]]} → ${LONG[value]}`);
+ return {changed:false,error:'固定勤務と重なるため変更できません。'+details.join('、')+'。変更する場合は、先に該当日の固定を解除してください。'};
+}
+s.assignments[st.id]=row;
+row[day]=shift;
+for(const [date,value] of changes)row[date]=value;
+if(fixed){s.locked??={};s.locked[st.id]=pins;pins[day]=shift;}
+else delete pins[day];
+return {changed:true};
+}
+function editShift(st,day,returnToTable=null){const d=modal(`${st.name}・${dateLabel(day)}`),s=schedule(),current=s.assignments[st.id]?.[day]||'off',ok=allowedShifts(st,day),sel=select(Object.entries(LONG).filter(([k])=>ok.includes(k)||k===current).map(([k,label])=>[k,(k==='off'?shiftText(st.id,day,k,true):label)+(k===current&&!ok.includes(k)?'（現在の勤務・設定に合いません）':'')]),current);if(exclusionsAt(st.id,day).length)d.append(el('p','除外希望：'+exclusionText(exclusionsAt(st.id,day)),'small'));d.append(field('勤務',sel));if(!ok.includes(current))d.append(banner('現在の勤務は、この職員の勤務条件に合いません。勤務を変更してください。'));const fixed=input('checkbox','');fixed.checked=Object.hasOwn(s.locked?.[st.id]||{},day);const lab=el('label',AutoRosterUI.active()?'次の作成でも固定する（両方の方式に適用）':'再作成してもこの勤務を残す','check');lab.prepend(fixed);
+const warning=el('div');warning.setAttribute('role','alert');
+sel.onchange=fixed.onchange=()=>warning.replaceChildren();
+d.append(lab,el('p','固定は選んだ日だけに適用します。夜勤に変更すると、翌日は明け、翌々日は公休にします。明けに変更すると翌日を公休にします。期間をまたぐ場合は次期の作成時に引き継ぎます。変更後は編集した表の条件を確認します。','muted'),warning,button('変更を反映',async()=>{
+ const result=applyShiftEdit(st,day,sel.value,fixed.checked);
+ if(result.error){warning.replaceChildren(banner(result.error));return;}
+ if(!result.changed){if(returnToTable)returnToTable();else $('dialog').close();return;}
+ delete s.meta;s.workSignature=workInputSignature();save(true);
  if(!returnToTable){$('dialog').close();await validateCurrent();return;}
  returnToTable();
  const landscapeHeading=d.children[0];

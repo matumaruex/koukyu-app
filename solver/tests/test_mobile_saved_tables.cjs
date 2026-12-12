@@ -74,6 +74,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
  const editing=harness(raw,{response:async()=>({status:'VALID',validationErrors:[],boundaryComplete:true})});
  editing.eval("schedule().assignments={a:{'1':'off'},b:{'1':'off'}};schedule().workSignature=inputData().signature;editShift(data.staff[0],1);");
  const fixed=editing.nodes['dialog-body'].all('input').find(e=>e.type==='checkbox');assert.equal(fixed.checked,false);
+ fixed.checked=true; // 実際に固定を変更したときの検査と前期の維持を確認する。
  await editing.click('変更を反映');assert.equal(editing.calls[0].action,'validate');assert.deepEqual(editing.get('history().a'),manual);assert.equal(JSON.parse(editing.values.get('koukyu_v4_data')).schedules['2026-10'].assignments.a,undefined);
  const originals=editing.get('data.savedTables');await editing.eval('openSavedTable(data.savedTables[0].id)');assert.deepEqual(editing.get('data.savedTables'),originals);assert.equal(editing.get('hasTable()'),true);
  const entry=harness(raw);entry.eval("editHistory('a')");const kind=entry.nodes['dialog-body'].all('select')[0];kind.value='night';kind.onchange();entry.nodes['dialog-body'].all('button').find(b=>b.attributes['data-history-day']==='4').click();await entry.click('入力完了');
