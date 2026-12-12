@@ -26,9 +26,16 @@ function rankWithReference(r,baseline){const m=r.allocation||{};
  const hardGaps=Number.isInteger(m.fourOvertimePairs)?[r.overtimeGapViolations||0]:[];
  return [...tradeLimit,...hardGaps,r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,preferenceCost,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
 function compareRanks(x,y){for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
+// 旧版の固定配分内の証明を候補比較・画面の最少判定に使わない。
+function overtimeMinimumProven(r){
+ const f=r?.overtimeFairness;
+ if(!f?.minimumSpreadProven)return false;
+ return !r.allocation?.fixedOvertimeDistribution||
+  (f.scope==='FIXED_OVERTIME_TOTAL'&&Number.isInteger(f.arithmeticLowerBound)&&f.balance===f.arithmeticLowerBound);
+}
 function compare(a,b){const quality=compareRanks(rank(a),rankWithReference(b,a.allocation));if(quality)return quality;
  // 同じ品質なら、既に確認できた最少証明を時間切れの応答で失わない。
- const proof=r=>[r.status==='OPTIMAL'||r.status==='DRAFT'&&r.solverStatus==='OPTIMAL',!!r.preferencePriorityProven,!!r.allocation?.minimumOvertimeProven,!!r.overtimeFairness?.minimumSpreadProven,!!r.shortfallProvenMinimum,!!r.nightFairness?.minimumSpreadProven];
+ const proof=r=>[r.status==='OPTIMAL'||r.status==='DRAFT'&&r.solverStatus==='OPTIMAL',!!r.preferencePriorityProven,!!r.allocation?.minimumOvertimeProven,overtimeMinimumProven(r),!!r.shortfallProvenMinimum,!!r.nightFairness?.minimumSpreadProven];
  const u=proof(a),v=proof(b);for(let i=0;i<u.length;i++)if(u[i]!==v[i])return Number(v[i])-Number(u[i]);return 0;}
 function candidate(r){return r?.assignments&&Object.keys(r.assignments).length>0&&['OPTIMAL','FEASIBLE','DRAFT'].includes(r.status);}
 async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true,onExtend=()=>{},improvement=false,compareInitial=false}){
@@ -91,5 +98,5 @@ async function create(options){
  const useOther=other&&(compareRanks(rank(other),rankWithReference(best,other.allocation))<0||(sameAssignments(other.assignments,best.assignments)&&compare(other,best)<0));
  return {...extra,best:useOther?other:best,seconds:first.seconds+extra.seconds,rounds:first.rounds.concat(extra.rounds),automaticImprovement:true,error:extra.error||(!other?'追加計算を完了できませんでした。':null)};
 }
-return {BASE_SECONDS,MAX_SECONDS,rank,compare,compareRanks,sameAssignments,run,create};
+return {BASE_SECONDS,MAX_SECONDS,rank,compare,compareRanks,sameAssignments,overtimeMinimumProven,run,create};
 });

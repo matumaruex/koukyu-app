@@ -154,8 +154,6 @@ def dispatch(payload, *, _deadline=None):
             result['diagnosis'] = solve(raw, seconds=diagnostic_seconds, seed=seed, allow_staffing_shortfall=True,
                                         allow_rule_exceptions=allow_exceptions, relax_wishes=True, _deadline=_deadline)
     if planned is not None:
-        if result.get('allocation'):
-            result['allocation']['fixedOvertimeDistribution'] = True
         result['seconds'] = round(time.monotonic() - started, 3)
         continuation = (result.get('search') or {}).get('resume')
         if continuation is not None:

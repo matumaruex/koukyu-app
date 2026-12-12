@@ -53,11 +53,23 @@ def rank(r, reference=None, severe_reference=None):
             preference_cost,
             m.get('nightSpread') or 0, *allocation_rank(m, unmet)]
 
+def overtime_minimum_proven(r):
+    # 旧版の固定配分内の証明を、同点候補の優劣に使わない。
+    fair = r.get('overtimeFairness') or {}
+    if not fair.get('minimumSpreadProven'):
+        return False
+    if not (r.get('allocation') or {}).get('fixedOvertimeDistribution'):
+        return True
+    return (fair.get('scope') == 'FIXED_OVERTIME_TOTAL'
+            and type(fair.get('arithmeticLowerBound')) is int
+            and fair.get('balance') == fair['arithmeticLowerBound'])
+
+
 def proof(r):
     optimal = r.get('status') == 'OPTIMAL' or (r.get('status') == 'DRAFT' and r.get('solverStatus') == 'OPTIMAL')
     return [optimal, bool(r.get('preferencePriorityProven')),
             bool((r.get('allocation') or {}).get('minimumOvertimeProven')),
-            bool((r.get('overtimeFairness') or {}).get('minimumSpreadProven')),
+            overtime_minimum_proven(r),
             bool(r.get('shortfallProvenMinimum')),
             bool((r.get('nightFairness') or {}).get('minimumSpreadProven'))]
 

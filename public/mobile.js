@@ -693,7 +693,7 @@ if(!AutoRosterUI.active()&&schedule().creationMode!=='auto'&&rows.some(r=>r.st.o
  box.append(el('p','残業の配分：職員ごとの希望を反映し、同じ残業合計の中で調整しています。'));
  for(const r of rows)box.append(el('p',`${r.st.name}：${r.count}回 ／ ${r.st.overtimeExact!=null?'確定'+r.st.overtimeExact+'回'+(r.count===r.st.overtimeExact?'':'（回数不一致）'):OvertimePreference.label(r.st.overtimePreference)}${r.st.overtimeExact==null&&r.profile.proportional?'（出勤できる日数'+r.profile.available+'日・上限'+r.profile.cap+'回。多めの目安も比率で調整）':''}`,'small'));
  const same=proof?.preferenceApplied&&proof.total===total&&Object.keys(proof.byStaff||{}).length===rows.length&&Object.entries(proof.byStaff||{}).every(([id,c])=>{const r=rows.find(r=>r.st.id===map[id]);return r?.count===c&&(r.st.overtimeExact!=null?0:r.st.overtimePreference||0)===proof.preferenceByStaff?.[id];});
- if(rows.some(r=>r.st.overtimeExact==null&&r.st.overtimePreference))box.append(el('p',same&&proof.minimumSpreadProven&&!meta?.allocation?.fixedOvertimeDistribution?'人数不足・夜勤などの上位条件と残業合計を維持する範囲で、希望する残業配分との差が最少であることを確認しました。':'残業の希望にさらに近づけられるかは、まだ確認できていません。','small'));
+ if(rows.some(r=>r.st.overtimeExact==null&&r.st.overtimePreference))box.append(el('p',same&&CreationWorkflow.overtimeMinimumProven(meta)?'人数不足・夜勤などの上位条件と残業合計を維持する範囲で、希望する残業配分との差が最少であることを確認しました。':'残業の希望にさらに近づけられるかは、まだ確認できていません。','small'));
  return box;
 }
 const plain=rows.filter(r=>!r.profile.proportional),scaled=rows.filter(r=>r.profile.proportional),counts=plain.map(r=>r.count),total=rows.reduce((a,r)=>a+r.count,0);
@@ -703,7 +703,7 @@ for(const r of scaled)box.append(el('p',`${r.st.name}：残${r.count}回（出�
 const meta=metadata(),proof=(normalProofApplies(meta)||meta?.optimizationPolicy===AutoHolidayPolicy.POLICY)&&meta?.overtimeFairness,map=inputData().map;
 const sameTable=proof&&proof.total===total&&Object.keys(proof.byStaff||{}).length===rows.length&&Object.entries(proof.byStaff||{}).every(([id,c])=>rows.find(r=>r.st.id===map[id])?.count===c);
 if(!scaled.length&&spread===ideal)box.append(el('p','同じ残業合計では、これ以上均等にできない配分です。','small'));
-else if(proof?.minimumSpreadProven&&!meta?.allocation?.fixedOvertimeDistribution&&(sameTable||(!scaled.length&&!proof.byStaff&&proof.spread===spread&&proof.total===total)))box.append(el('p',scaled.length?'出勤できる日数の比率で比べて、人数不足・夜勤などの上位条件と残業合計を維持する範囲で、この配分の差が最少であることを確認しました。':'人数不足・夜勤などの上位条件と残業合計を維持する範囲で、この回数差が最少であることを確認しました。','small'));
+else if(proof&&CreationWorkflow.overtimeMinimumProven(meta)&&(sameTable||(!scaled.length&&!proof.byStaff&&proof.spread===spread&&proof.total===total)))box.append(el('p',scaled.length?'出勤できる日数の比率で比べて、人数不足・夜勤などの上位条件と残業合計を維持する範囲で、この配分の差が最少であることを確認しました。':'人数不足・夜勤などの上位条件と残業合計を維持する範囲で、この回数差が最少であることを確認しました。','small'));
 else box.append(el('p','この残業回数の差が避けられないかは、まだ確認できていません。','small'));
 return box;
 }
