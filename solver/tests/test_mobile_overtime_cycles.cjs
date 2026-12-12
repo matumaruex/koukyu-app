@@ -33,7 +33,25 @@ const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'fu
  const wish=harness(raw);wish.eval("schedule().shiftRequests={a:{'1':'overtime','3':'overtime'}};schedule().assignments={a:{'1':'overtime','2':'early','3':'overtime','4':'off'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature,overtimeCycleExcess:1};render()");
  assert(wish.nodes.view.text.includes('残の1サイクル1回：2回目が1件（職員A 10/16〜10/18（希望・固定どおり））'));assert(!wish.nodes.view.text.includes('人数不足を減らすため'));
  const ok=harness(raw);ok.eval("schedule().assignments={a:{'1':'overtime','2':'off','3':'overtime'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature};render()");
- assert(ok.nodes.view.text.includes('残の1サイクル1回：守れています'));
+ const summary=()=>ok.eval('overtimeCycleSummary().text');
+ assert(!summary().includes('守れています'));
+ assert(summary().includes('前期からの持ち越しは未確認（職員A、職員B）'));
+ ok.eval("schedule().history={a:Array(5).fill('early'),b:Array(5).fill('off')};schedule().workSignature=inputData().signature;render()");
+ assert(ok.nodes.view.text.includes('入力範囲で超過なし。前期からの持ち越しは未確認（職員A）'));
+ assert(!ok.eval('overtimeCycleSummary().className').includes('ok-line'));
+ ok.eval("schedule().history.a.unshift('off','overtime')");
+ assert(summary().includes('2回目が1件'));assert(!summary().includes('未確認'));
+ for(const reset of ['off','nightOff']){
+  ok.ctx.reset=reset;
+  ok.eval("schedule().history.a=[reset,...Array(4).fill('early')]");
+  assert.equal(summary(),'残の1サイクル1回：守れています');
+ }
+ ok.eval("schedule().history.a=['overtime',...Array(4).fill('early')];delete schedule().history.b");
+ assert(summary().includes('2回目が1件'));assert(summary().includes('未確認（職員B）'));
+ ok.eval("data.staff[1].canOvertime=false");
+ assert(!summary().includes('未確認'));
+ ok.eval("schedule().history.a=Array(7).fill('early')");
+ assert.equal(summary(),'残の1サイクル1回：守れています');
 
  // 候補の比較：人数不足 → 残の1サイクル1回 → 夜勤後の希望休・残業合計。
  const base={status:'FEASIBLE',assignments:{},allocation:{overtimeTotal:9}};
