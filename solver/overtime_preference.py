@@ -78,3 +78,22 @@ def ideal_balance(p, scales, total):
 
 def arithmetic_proven(m):
     return (not m['overtimeProportional'] or m.get('overtimePreferred', False)) and m['overtimeBalance'] == m['overtimeIdealBalance']
+
+
+def fixed_total_lower_bound(p, scales, total):
+    """日付と仮配分を外し、利用者の確定数・上限・比率・目安だけを残した下限。"""
+    extra = offsets(p, scales)
+    profiles = []
+    for st in p['staff']:
+        sid = st['id']
+        if sid not in scales:
+            continue
+        scale, offset = scales[sid], extra[sid]
+        exact = st.get('overtimeExact')
+        if exact is None:
+            profiles.append((scale, offset, overtime_profile(p, st)['cap']))
+        else:
+            # 確定分を合計から引く。残り0回でも比較値は scale * exact - offset のまま。
+            total -= exact
+            profiles.append((scale, offset - scale * exact, 0))
+    return minimum_balance(tuple(profiles), total)

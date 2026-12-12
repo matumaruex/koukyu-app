@@ -78,6 +78,18 @@ const row=n=>Object.fromEntries(Array.from({length:31},(_,i)=>[String(i+1),i<n*2
  assert(!text.includes('これ以上均等にできない'));
  h.eval("schedule().meta={status:'FEASIBLE',optimizationPolicy:OvertimePreference.POLICY,overtimeFairness:{total:11,byStaff:{s0:5,s1:3,s2:3},preferenceByStaff:{s0:2,s1:0,s2:0},preferenceApplied:true,minimumSpreadProven:true}};");
  assert(h.eval('allocationSummary()').text.includes('希望する残業配分との差が最少'));
+ // 旧版が仮の回数内だけで出した証明は表示にも同点比較にも使わない。
+ h.eval("schedule().meta.allocation={fixedOvertimeDistribution:true}");
+ const unknown=h.get('schedule().meta');
+ unknown.overtimeFairness.minimumSpreadProven=false;
+ assert(h.eval('allocationSummary()').text.includes('まだ確認できていません'));
+ assert.equal(flow.compare(h.get('schedule().meta'),unknown),0);
+ h.eval("Object.assign(schedule().meta.overtimeFairness,{balance:0,scope:'FIXED_OVERTIME_TOTAL',arithmeticLowerBound:1})");
+ assert(h.eval('allocationSummary()').text.includes('まだ確認できていません'));
+ assert.equal(flow.compare(h.get('schedule().meta'),unknown),0);
+ h.eval("schedule().meta.overtimeFairness.arithmeticLowerBound=0");
+ assert(h.eval('allocationSummary()').text.includes('希望する残業配分との差が最少'));
+ assert(flow.compare(h.get('schedule().meta'),unknown)<0);
  // 回数や歓迎設定が一致しない証明は表示しない。
  h.eval("schedule().meta.overtimeFairness.preferenceByStaff.s0=1;");
  assert(h.eval('allocationSummary()').text.includes('まだ確認できていません'));

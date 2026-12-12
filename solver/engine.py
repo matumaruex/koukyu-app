@@ -24,7 +24,7 @@ from .rest_streak import candidate_ends as streak_ends, count as streak_count, P
 from .rest_blocks import report as rest_report, user_fixed_off, balance_report as rest_balance_report
 from .overtime_cycles import eligible as cycle_eligible, carry_in, report as overtime_cycle_report
 from .night_remainder import plan as night_remainder_plan, report as night_remainder_report, max_nights
-from .overtime_preference import offsets, score_bounds, active as preference_active, arithmetic_proven
+from .overtime_preference import offsets, score_bounds, active as preference_active, arithmetic_proven, fixed_total_lower_bound
 from .table_rank import table_rank
 
 
@@ -1506,6 +1506,22 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             preferenceApplied=True,
             preferenceByStaff={st['id']: st['overtimePreference'] for st in p['staff'] if st['id'] in ot_counts},
             idealBalance=allocation['overtimeIdealBalance'])
+    if p['overtimeGapTiers']:
+        # 配置探索は職員別の回数を固定している。探索段階の証明を別配分に広げない。
+        allocation['fixedOvertimeDistribution'] = True
+        lower = fixed_total_lower_bound(p, ot_scales, ot_total)
+        reached = allocation['overtimeBalance'] == lower
+        result['overtimeFairness'].update(
+            fixedDistributionMinimumProven=spread_proven,
+            arithmeticLowerBound=lower, minimumSpreadProven=reached,
+            scope='FIXED_OVERTIME_TOTAL' if reached else 'FIXED_OVERTIME_BY_STAFF',
+            reason='balanced' if reached else 'fixed_distribution')
+        if not proportional:
+            result['overtimeFairness']['idealSpread'] = lower
+        if preference_active(p):
+            result['overtimeFairness']['idealBalance'] = lower
+        if not reached and 'search' in result:
+            result['search']['majorQualityReady'] = False
     if has_priority:
         result['allocation']['minimumOvertimeScope'] = ('WITH_FIXED_STAFFING_NIGHT_REST_NIGHT_BALANCE_AND_SURPLUS'
                                                        if p['staffingTargetFirst'] else 'WITH_FIXED_STAFFING_NIGHT_REST_AND_NIGHT_BALANCE')
