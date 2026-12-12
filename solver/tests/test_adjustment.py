@@ -43,8 +43,35 @@ class AdjustmentTests(unittest.TestCase):
             result = json.loads(data)
             self.assertEqual(result['status'], 'OPTIMAL')
             self.assertEqual(result['changeCount'], 2)
+            self.assertEqual(result['nightRestPreferences']['unmet'], [])
+            self.assertEqual(result['balanceAfter']['nightPreferenceMisses'], 0)
             results.append(result['assignments'])
         self.assertEqual(results[0], results[1])
+
+    def test_adjustment_reports_unchanged_miss_at_period_start(self):
+        # 初日と2日目は連続した希望休。前期に夜勤がないため、配置目標の未達は初日だけ。
+        raw, rows = fixture()
+        sid = 's15'
+        raw['staff'].append(dict(id=sid, type='full', monthlyDaysOff=30, fixedDaysOff=True,
+                                 nightShiftType='all'))
+        raw['requests'][sid] = [1, 2]
+        raw['history'][sid] = ['off', 'early', 'off', 'early', 'off']
+        rows[sid] = {str(d): 'off' for d in range(1, 31)}
+        raw['fairnessExcludedStaff'] = [sid]
+        raw.pop('maxConsecutiveOff')
+        result = dispatch(dict(action='adjust', input=raw, baseAssignments=rows,
+                               adjustments={'s03': {'1': 'late'}}, seconds=5))
+        self.assertEqual(result['status'], 'OPTIMAL')
+        self.assertEqual(result['balanceBefore']['nightPreferenceMisses'], 1)
+        self.assertEqual(result['balanceAfter']['nightPreferenceMisses'], 1)
+        checked = dispatch(dict(action='validate', input=dict(raw, adjustments={'s03': {'1': 'late'}}),
+                                assignments=result['assignments']))
+        self.assertEqual(checked['status'], 'VALID')
+        pref = result['nightRestPreferences']
+        self.assertEqual(pref, checked['nightRestPreferences'])
+        self.assertEqual([(e['staff'], e['day']) for e in pref['unmet']], [(sid, 1)])
+        self.assertTrue(result['minimumChangesProven'])
+        self.assertFalse(pref.get('minimumUnmetProven'))
 
     def test_normal_polishing_keeps_accepted_adjustments(self):
         from solver.input_data import normalize

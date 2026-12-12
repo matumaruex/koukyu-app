@@ -21,6 +21,47 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  assert.deepEqual(reopen(h).get('schedule().adjustments'),{a:{'1':'late'}});assert.equal(reopen(h).get('schedule().assignments.a[1]'),'late');
  h.ctx.saveTableDialog();await h.click('保存する');const exported=JSON.parse(h.values.get('koukyu_v4_data'));assert.deepEqual(exported.savedTables.at(-1).schedule.adjustments,{a:{'1':'late'}});assert(!exported.savedTables.at(-1).schedule.adjustmentDraft);
  h.ctx.storeAdjustment('b',2,'off');assert.equal(h.get('adjustmentDraft().a[1]'),'late');assert.equal(h.get('inputData().p.adjustments.s0[1]'),'late');assert(!h.get('inputData().p.adjustments.s1??null'));
+ // 調整前後で未達件数が同じでも、候補の職員・日付を表示し、旧表の最少証明は引き継がない。
+ const prefs={rule:'night-request-gap-1',requestedCount:1,metCount:0,unmet:[{staff:'s0',day:7}]};
+ const warn='夜勤後にできなかった希望休',name='架空A：10月22日';
+ const withMiss=setup({response:async p=>({...response(p),balanceBefore:{nightPreferenceMisses:1},
+  balanceAfter:{nightPreferenceMisses:1},nightRestPreferences:prefs})});
+ withMiss.eval("data.staff[0].nightShiftType='all';schedule().workSignature=inputData().signature;schedule().meta.nightRestPreferences={rule:'night-request-gap-1',minimumUnmetProven:true,unmet:[{staff:'s1',day:1}]};save(true);render()");
+ withMiss.ctx.storeAdjustment('a',1,'late');await withMiss.ctx.runAdjustment();
+ assert(withMiss.nodes['dialog-body'].text.includes(warn)&&withMiss.nodes['dialog-body'].text.includes(name));
+ assert.equal(withMiss.get('metadata().nightRestPreferences.unmet[0].staff'),'s1');
+ await withMiss.click('この候補を採用する');
+ assert.deepEqual(withMiss.get('metadata().nightRestPreferences'),prefs);
+ assert(withMiss.get('metadata().adjustment.minimumChangesProven'));
+ assert(!withMiss.nodes.view.text.includes('この件数が最少です'));
+ assert.equal(withMiss.calls.length,1);
+ const again=reopen(withMiss);
+ for(const screen of [withMiss,again]){
+  assert(screen.nodes.view.text.includes(name));
+  assert(screen.nodes.view.children.find(e=>e.className==='print-only').text.includes(warn));
+  assert.equal(screen.get('schedule().assignments.a[7]'),'off');
+ }
+ again.ctx.saveTableDialog();await again.click('保存する');
+ assert.deepEqual(again.get('data.savedTables.at(-1).schedule.meta.nightRestPreferences'),prefs);
+ again.eval('testSavedSnapshot(data.savedTables.at(-1))');assert(again.nodes.view.text.includes(name));
+ // 候補で未達が解消されたら元の注意は残さない。
+ const resolved=setup({response:async p=>({...response(p),nightRestPreferences:{...prefs,metCount:1,unmet:[]}})});
+ resolved.ctx.pref=prefs;resolved.eval("schedule().meta.nightRestPreferences=pref;render()");
+ assert(resolved.nodes.view.text.includes(warn));
+ resolved.ctx.storeAdjustment('a',1,'late');await resolved.ctx.runAdjustment();
+ assert(!resolved.nodes['dialog-body'].text.includes(warn));
+ await resolved.click('この候補を採用する');
+ assert(!resolved.nodes.view.text.includes(warn));assert(!reopen(resolved).nodes.view.text.includes(warn));
+ // 旧版の調整表は前期も含めて再集計する。希望連休は先頭のみで、夜勤不可の人は対象外。
+ const legacy=reopen(withMiss);
+ legacy.eval("const s=schedule();delete s.meta.nightRestPreferences;s.requests={a:[1,2,7],b:[1]};s.history.a=['off','early','night','nightOff','off'];s.workSignature=inputData().signature;render()");
+ assert(legacy.nodes.view.text.includes(warn+'：1件')&&legacy.nodes.view.text.includes(name));
+ legacy.eval("s.history.a=['off','off','off','off','off'];render()");
+ assert(legacy.get('workChanged()'));assert(legacy.nodes.view.text.includes(warn+'：1件'));
+ legacy.eval('s.workSignature=inputData().signature;render()');
+ assert(legacy.nodes.view.text.includes(warn+'：2件'));
+ legacy.eval("s.history.a=['off','off','off','off','off','night','nightOff'];s.requests.a=[1,2];s.workSignature=inputData().signature;render()");
+ assert(!legacy.nodes.view.text.includes(warn));assert.equal(legacy.calls.length,0);
  // 書込失敗なら候補も入力も元に戻し、再試行できる。
  const q=setup({response:async p=>response(p)});q.ctx.storeAdjustment('a',1,'late');await q.ctx.runAdjustment();q.ctx.localStorage.setItem=()=>{throw Error('quota')};await q.click('この候補を採用する');assert.deepEqual(q.get('schedule().assignments'),rows);assert.equal(q.get('schedule().adjustments??null'),null);
  // 条件が変わった後の候補は採用しない。
