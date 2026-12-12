@@ -21,18 +21,32 @@ const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'fu
  const h=harness(null,{current:raw});
  assert.equal(h.get('inputData().p.overtimeCycleLimit'),true);assert(h.get('inputData().signature').startsWith('rules-3.104:'));
 
- // 作成結果：2回目のサイクルと理由。
+ // 作成結果：最少証明と件数が一致しても、原因は分からない。
  const rows={s0:{'1':'overtime','2':'early','3':'overtime','4':'off'},s1:{'1':'night','2':'nightOff','3':'off'}};
  const made=harness(raw,{response:async()=>({status:'FEASIBLE',assignments:fullMonth(rows),seconds:3,overtimeCycleExcess:1,overtimeCycles:{excess:1,items:[{staff:'s0',start:1,end:3,overtime:2,count:1}],minimumProven:true},allocation:{overtimeTotal:2,nightSpread:0},search:{done:true},boundaryComplete:true,optimizationPolicy:'quality-first-27'})});
  await made.ctx.generate();
  assert.equal(made.calls[0].input.overtimeCycleLimit,true);
- assert(made.nodes.view.text.includes('残の1サイクル1回：2回目が1件（職員A 10/16〜10/18） ・ 人数不足を減らすため'));
+ assert(made.nodes.view.text.includes('残の1サイクル1回：2回目が1件（職員A 10/16〜10/18）'));
+ assert(!made.nodes.view.text.includes('人数不足を減らすため'));
  // 手直しで作った2回目は理由を付けない。守れている表はそのまま表示。
  made.eval("schedule().assignments.a['6']='overtime';schedule().assignments.a['7']='early';schedule().assignments.a['8']='overtime';render()");
  assert(made.nodes.view.text.includes('残の1サイクル1回：2回目が2件'));assert(!made.nodes.view.text.includes('2回目が2件（職員A 10/16〜10/18、職員A 10/20〜10/23） ・ 人数不足'));
- // 希望で入れた残だけのサイクルは「希望・固定どおり」。人数不足の理由は付けない。
+ // 一致する指定と日付を表示する。
  const wish=harness(raw);wish.eval("schedule().shiftRequests={a:{'1':'overtime','3':'overtime'}};schedule().assignments={a:{'1':'overtime','2':'early','3':'overtime','4':'off'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature,overtimeCycleExcess:1};render()");
- assert(wish.nodes.view.text.includes('残の1サイクル1回：2回目が1件（職員A 10/16〜10/18（希望・固定どおり））'));assert(!wish.nodes.view.text.includes('人数不足を減らすため'));
+ assert(wish.nodes.view.text.includes('残の1サイクル1回：2回目が1件（職員A 10/16〜10/18（10/16 希望勤務、10/18 希望勤務））'));assert(!wish.nodes.view.text.includes('人数不足を減らすため'));
+ // 旧版の集計や未確定の調整案を根拠にせず、表示中の勤務と指定を照合する。
+ wish.eval("schedule().shiftRequests={};schedule().adjustments={a:{1:'overtime',3:'overtime'}};schedule().meta.overtimeCycles={items:[{wishOnly:false}]};render()");
+ const cycleText=()=>wish.eval('overtimeCycleSummary().text');
+ assert(cycleText().includes('10/16 調整指定、10/18 調整指定'));
+ assert(!cycleText().includes('人数不足を減らすため'));
+ wish.eval("schedule().adjustments.a[1]='early';schedule().locked={a:{1:'overtime'}};schedule().shiftRequests={a:{1:'overtime'}}");
+ assert(cycleText().includes('10/16 希望勤務・固定、10/18 調整指定'));
+ wish.eval("schedule().adjustments={};schedule().adjustmentDraft={a:{3:'overtime'}}");
+ assert(!cycleText().includes('調整指定'));
+ assert(cycleText().includes('10/16 希望勤務・固定'));
+ wish.eval("schedule().assignments.a[1]='early';schedule().history={a:['off','early','off','overtime','early']}");
+ assert(cycleText().includes('2回目が1件'));
+ assert(!cycleText().includes('希望勤務・固定'));
  const ok=harness(raw);ok.eval("schedule().assignments={a:{'1':'overtime','2':'off','3':'overtime'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature};render()");
  const summary=()=>ok.eval('overtimeCycleSummary().text');
  assert(!summary().includes('守れています'));
@@ -67,5 +81,5 @@ const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'fu
  assert(reopened.get('hasTable()'));assert(reopened.get('workChanged()'));assert(reopened.get('Boolean(schedule().workSnapshot)'));
  assert.deepEqual(reopened.get('schedule().assignments'),w.assignments);
  assert(reopened.nodes.view.text.includes('最新の条件とは異なる条件で作成した表です。'));
- console.log('PASS: 残の1サイクル1回の数え方（明け・夜勤・希望と固定も数える・前期）、通常版だけの送信、2回目と理由・希望どおりの表示、候補の比較、3.39までの作業表の保持');
+ console.log('PASS: 残の1サイクル1回の数え方（明け・夜勤・希望と固定も数える・前期）、通常版だけの送信、超過と一致する希望勤務・固定・調整指定の表示、候補の比較、3.39までの作業表の保持');
 })().catch(e=>{console.error(e);process.exitCode=1;});

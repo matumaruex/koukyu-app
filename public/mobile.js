@@ -754,7 +754,7 @@ function monthlyPlacementCounts(){
  return panel;
 }
 function allocationSummary(){const box=resultReport('回数と配分','info','集計'),s=schedule(),explanation=el('details',undefined,'result-explanation');explanation.append(el('summary','数字の意味・計算の説明'));let overtime=0,surplus=0;for(const st of activeStaff())for(let d=1;d<=days();d++)if(s.assignments[st.id]?.[d]==='overtime')overtime++;for(let d=1;d<=days();d++){const count=countsAt(d),need=needsAt(d);for(let j=0;j<3;j++)surplus+=Math.max(0,count[j]-need[j]);}const nightCounts=activeStaff().filter(st=>st.type!=='part'&&st.nightShiftType!=='none').map(st=>Object.values(s.assignments[st.id]||{}).filter(k=>k==='night').length);if(nightCounts.length)box.append(statLine('夜勤：',`${Math.min(...nightCounts)}〜${Math.max(...nightCounts)}回`,` ／ 差${Math.max(...nightCounts)-Math.min(...nightCounts)}回`));const remainderStaff=activeStaff().filter(st=>st.nightRemainderPriority&&st.type!=='part'&&st.nightShiftType!=='none');if(nightCounts.length&&remainderStaff.length&&s.creationMode!=='auto'&&!AutoRosterUI.active())box.append(el('p','夜勤の端数を優先：'+remainderStaff.map(st=>`${st.name} ${Object.values(s.assignments[st.id]||{}).filter(k=>k==='night').length}回`).join('、'),'small'));box.append(statLine('この表の残業：',`合計${overtime}回`,` ／ 人数超過：延べ${surplus}人分`));if(s.creationMode!=='auto'&&!AutoRosterUI.active())box.append(overtimeCycleSummary());box.append(overtimeFairnessSummary());explanation.append(el('p','人数超過は朝・昼・夕の必要人数を超えた人数の合計です。','small'),abRatioSummary());const m=metadata();if(m?.allocation?.fixedOvertimeDistribution)box.append(el('p','職員別の残業回数を先に決めています。配置・人数不足の最少判定は、その回数を維持した場合の結果です。','small'));if((s.workSignature||'').includes('"periodBalance":true'))box.append(monthlyPlacementCounts());if(Number.isInteger(m?.allocation?.periodSevereReference))explanation.append(el('p','追加改善での最少判定は、夜勤後にできない希望休の増加を許容範囲に収めた場合の結果です。','small'));if(Number.isInteger(m?.allocation?.periodBalancePenalty))explanation.append(el('p','夜勤と残業は職員ごとに、勤務期間を2分割・3分割したときの各区間の回数差が1回以内になるよう調整します。','small'));const gap=nightGapExcessMax();if(gap!==null)explanation.append(el('p',`夜勤のない日が目安を最も超えた日数：${gap}日`,'small'));if(m?.allocation?.overtimeSpacingProfile)explanation.append(el('p','残業は各人の回数を保ち、中1日の残業と7日間で3回目以降の残業を、負担の重い職員から順に減らします。','small'));if(Number.isInteger(m?.allocation?.overtimeCrowding))explanation.append(el('p','月2〜4回の残業は、最初から最後までが短期間に固まる人を優先して分散し、各回の間隔も広げます。','small'));else if(Number.isInteger(m?.allocation?.overtimeEmptyThirds))explanation.append(el('p','残業が月3回の人は、期間の序盤・中盤・終盤に1回ずつを目指し、同じ条件なら約10日おきに分散します。','small'));if(Number.isInteger(m?.allocation?.abDistributionPenalty))explanation.append(el('p',[OPTIMIZATION_POLICY,REMAINDER_POLICY,'quality-first-26'].includes(m.optimizationPolicy)?'同じ日のAとBを交換して、職員ごとの月間比率を全体に近づけます。その後、各人の月の回数を保ちながら10日間の集中を減らします。':'A・Bの仕上げでは、各人の月の回数を保ちながら連続する10日間への集中を減らします。','small'));if(m?.allocation?.staffingTargetFirst)explanation.append(el('p','朝・昼・夕の人数超過を先に減らし、同じ超過なら残業合計が少ない表を優先します。','small'));if(m?.allocation?.before&&Number.isInteger(m.allocation.overtimeReducedBy)){const delta=m.allocation.overtimeReducedBy;box.append(el('p',delta>0?`作り直す前より残業が${delta}回減りました。`:delta===0?'作り直す前と残業の合計回数は同じです。':'作り直す前より残業が増えました。','muted'));}if(['OPTIMAL','FEASIBLE','DRAFT'].includes(m?.status)&&normalProofApplies(m)&&m.allocation?.minimumOvertimeProven)box.append(el('p',`${m.historyVerification?.issues?.length?'前期の未確認部分を計算上のみ公休と仮定した範囲で、':''}必須条件と公休を守り、${m.allocation.preservedCommonExtraDaysOff>0?'全員に配れている追加公休も維持し、':''}${(s.workSignature||'').includes('"overtimeGapTiers":true')?'職員別の残業回数を固定したうえで、':''}${Number.isInteger(m.allocation.periodPreferenceReference)?'夜勤後の希望休の許容件数':'夜勤後にできる希望休'}と夜勤回数の公平さ${m.allocation.staffingTargetFirst?"、必要人数の超過を減らすこと":""}を優先した範囲で、残業合計が最少であることを確認しました。`,'small'));else if(['OPTIMAL','FEASIBLE','DRAFT'].includes(m?.status)&&m.optimizationPolicy===AutoHolidayPolicy.POLICY&&m.allocation?.minimumOvertimeProven)box.append(el('p',AutoRosterUI.minimumOvertimeText(m),'small'));box.append(explanation);return box;}
-// 残の1サイクル1回（3.40）：表の実際の勤務から再集計する。希望・固定の残も数える。計算が2回目を入れるのは人数不足を減らすためだけ。
+// 残の1サイクル1回（3.40）：表の実際の勤務から再集計する。件数から原因を推測せず、実際の残と一致する指定を示す。
 function overtimeGapNotice(){
  if(!(schedule().workSignature||'').includes('"overtimeGapTiers":true'))return null;
  const previous=history(),items=[];
@@ -778,11 +778,23 @@ function overtimeCycleSummary(){
   // solver/input_data.py の history_verification と同じ。保存表でも当時の実績から判定する。
   const past=h[st.id]||[];
   if(past.length<7&&!past.some(v=>['off','nightOff','overtime'].includes(v)))unknown.push(st.name);
-  for(const c of OvertimeCycles.scan(s.assignments[st.id],days(),d=>s.shiftRequests?.[st.id]?.[d]==='overtime'||s.locked?.[st.id]?.[d]==='overtime',past))found.push({...c,name:st.name});
+  const row=s.assignments[st.id],sources=new Map();
+  const specified=day=>{
+   const labels=OvertimeCycles.sources(s,st.id,day);
+   if(labels.length)sources.set(day,labels.join('・'));
+   return labels.length>0;
+  };
+  for(const c of OvertimeCycles.scan(row,days(),specified,past)){
+   const details=[];
+   for(let d=c.start;d<=c.end;d++)if(sources.has(d))details.push(`${short(d)} ${sources.get(d)}`);
+   found.push({...c,name:st.name,details});
+  }
  }
  const note=unknown.length?`。前期からの持ち越しは未確認（${unknown.join('、')}）`:'';
  if(!found.length)return note?el('p','残の1サイクル1回：入力範囲で超過なし'+note,'small danger'):el('p','残の1サイクル1回：守れています','small ok-line');
- const total=found.reduce((t,c)=>t+c.count,0),meta=metadata(),reason=meta?.overtimeCycleExcess===total&&found.some(c=>!c.wishOnly)?' ・ 人数不足を減らすため':'';return el('p',`残の1サイクル1回：2回目が${total}件（${found.map(c=>`${c.name} ${short(c.start)}〜${short(c.end)}${c.wishOnly?'（希望・固定どおり）':''}`).join('、')}）${reason}${note}`,note?'small danger':'small');
+ const total=found.reduce((t,c)=>t+c.count,0);
+ const describe=c=>`${c.name} ${short(c.start)}〜${short(c.end)}${c.details.length?'（'+c.details.join('、')+'）':''}`;
+ return el('p',`残の1サイクル1回：2回目が${total}件（${found.map(describe).join('、')}）${note}`,note?'small danger':'small');
 }
 // 保存時の条件でも手直しした最新の表でも、公休の実際のまとまりから再集計する。
 function consecutiveRestSummary(){
