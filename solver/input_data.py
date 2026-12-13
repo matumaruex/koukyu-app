@@ -263,10 +263,16 @@ def normalize(raw):
     for sid, values in p['locked'].items():
         if not isinstance(values, dict):
             raise ValueError(f'{sid}: locked must map period day to shift.')
+        normalized = {}
         for key, value in values.items():
-            if not str(key).isdigit() or not 1 <= int(key) <= p['days'] or value not in SHIFTS:
+            if (type(key) not in (str, int) or not str(key).isascii() or not str(key).isdigit()
+                    or not 1 <= int(key) <= p['days'] or not isinstance(value, str) or value not in SHIFTS):
                 raise ValueError(f'{sid}: invalid locked shift.')
-        p['locked'][sid] = {int(k): v for k, v in values.items()}
+            day = int(key)
+            if day in normalized:
+                raise ValueError(f'{sid}: {day}日目の固定勤務が重複しています。1件にしてください。')
+            normalized[day] = value
+        p['locked'][sid] = normalized
     for sid, history in p['history'].items():
         if not isinstance(history, list) or len(history) not in (5, 7) or any(v not in SHIFTS for v in history):
             raise ValueError(f'{sid}: history must contain five or seven preceding days, oldest first.')
