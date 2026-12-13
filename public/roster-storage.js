@@ -67,7 +67,11 @@ const RosterStorage=(()=>{
           data.savedTables.push(record);
         }
       }
-      for(const record of data.savedTables)validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
+      for(const record of data.savedTables){
+        const checked=validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
+        // 旧形式の「ひとつ前の表」にも検査済みの日付を引き継ぐ。
+        record.schedule=checked.schedules[record.period];
+      }
     }
     for(const s of Object.values(data.schedules))clearResult(s);
     data.schemaVersion=4;return data;
