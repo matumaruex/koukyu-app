@@ -41,6 +41,18 @@ const label=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.include
  v=await check([{code:'request',staff:'s0',day:1}]);assert.equal(v.get('schedule().meta.status'),'INVALID');
  v=await check([{code:'day_shift_eligibility',staff:'s0',day:1,allowed:'early',actual:'late'}]);assert.equal(v.get('schedule().meta.status'),'INVALID');
  v=await check([{code:'night_coverage',day:1,actual:0,required:1}]);assert.equal(v.get('schedule().meta.status'),'INVALID');
+ // 旧表のフルタイム職員に残ったPは、時刻設定が残っていても人数から除外する。
+ const badP=harness(raw,{response:async()=>({status:'INVALID',boundaryComplete:true,validationErrors:[
+  {code:'eligibility',staff:'s0',day:1,actual:'part'},{code:'coverage',day:1,time:420,actual:0,required:1}]})});
+ badP.eval("Object.assign(data.staff[0],{startTime:'06:00',endTime:'19:00'});schedule().assignments={a:{1:'part'},b:{1:'off'}};schedule().workSignature=inputData().signature");
+ assert.deepEqual(badP.get('countsAt(1)'),[0,0,0]);
+ await badP.ctx.validateCurrent();
+ assert.equal(badP.get('schedule().meta.status'),'INVALID');
+ assert.equal(badP.get('ready()'),false);
+ assert(badP.nodes.view.text.includes('職員A 10月16日（金）：フルタイム職員にパート勤務「P」が入っています'));
+ assert.equal(badP.get('schedule().assignments.a[1]'),'part');
+ badP.eval("Object.assign(data.staff[0],{type:'part',startTime:'10:00',endTime:'17:45'})");
+ assert.deepEqual(badP.get('countsAt(1)'),[0,1,0]);
  const flexRaw={...raw,staff:[{...staff[0],dayShiftType:'early',dayShiftFlexible:true},staff[1]]};
  const f=harness(flexRaw,{response:async()=>({status:'INVALID',validationErrors:[{code:'day_shift_eligibility',staff:'s0',day:1,allowed:'early',actual:'late'}],boundaryComplete:true})});
  f.eval("schedule().assignments={a:{'1':'late'},b:{'1':'off'}};schedule().workSignature=inputData().signature;");await f.ctx.validateCurrent();

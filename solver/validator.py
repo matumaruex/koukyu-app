@@ -110,6 +110,7 @@ def validate(raw, assignments):
                     fail('eligibility', sid, day, 'Part-time staff may only work P.')
                 if st['type'] != 'part' and shift == 'part':
                     fail('eligibility', sid, day, 'Full-time staff may not work P.')
+                    errors[-1].update(actual=shift)
                 if st['type'] != 'part' and ((st['dayShiftType'] == 'early' and shift == 'late')
                                              or (st['dayShiftType'] == 'late' and shift == 'early')):
                     fail('day_shift_eligibility', sid, day)
@@ -203,6 +204,9 @@ def validate(raw, assignments):
             # 生成側のカバー関数を流用せず、時刻から独立に人数を数える。
             ranges = {'early': (420, 960), 'late': (570, 1110), 'overtime': (420, 1110), 'night': (1020, 1440), 'nightOff': (0, 540)}
             if shift == 'part':
+                # 資格違反は上で記録済み。旧設定の時刻が残っていても人数に含めない。
+                if st['type'] != 'part':
+                    continue
                 def minutes(value):
                     h, m = map(int, value.split(':'))
                     return h * 60 + m
