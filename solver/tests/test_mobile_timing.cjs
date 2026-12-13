@@ -8,6 +8,18 @@ function result(ot,{done=false,stage='overtime',short}={}){return {status:short=
  allocation:{overtimeTotal:ot,nightSpread:0},search:{done,continueRecommended:!done,resume:done?null:{stage,idle:3,proven:{}}},boundaryComplete:true,optimizationPolicy:'quality-first-27'};}
 const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
 (async()=>{
+ // 仮配分で解が出なかった要求の端数も、累計と次の要求の残り枠に反映する。
+ const budgets=[];
+ const timed=await require('../../public/creation-workflow.js').run({
+  input:{overtimeGapTiers:true},nextSeed:()=>1,request:async req=>{
+   budgets.push(req.seconds);
+   return {status:'UNKNOWN',seconds:budgets.length===8 ? 0.375 : req.seconds};
+  }});
+ assert.deepEqual(budgets,[...Array(8).fill(60),59.625]);
+ assert.equal(timed.seconds,480);
+ assert.equal(timed.rounds[7].seconds,.375);
+ assert(timed.rounds.at(-1).timeLimitReached);
+ assert.equal(timed.done,false);
  // 段階が終わるまで続きを呼び、前回の表と再開位置を渡す。新規と改善、既存の表あり・なし。
  for(const existing of [false,true]){
   for(const mode of ['new','improve']){

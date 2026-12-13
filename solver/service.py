@@ -20,6 +20,8 @@ DIAGNOSIS_SECONDS = 20
 def dispatch(payload, *, _deadline=None):
     if not isinstance(payload, dict) or not isinstance(payload.get('input'), dict):
         return {'status': 'INVALID_INPUT', 'errors': ['職員と対象期間を確認してください。']}
+    # 期限は従来の monotonic 基準。集計は Windows でも短時間を測れる時計で入力検査から計る。
+    measured_from = time.perf_counter()
     raw = payload['input']
     try:
         p = normalize(raw)
@@ -85,7 +87,19 @@ def dispatch(payload, *, _deadline=None):
         rule['_deadline'] = _deadline
     initial = payload.get('initialAssignments')
     planned = None
+    requested_seconds = seconds
     started = time.monotonic()
+
+    def finish(result):
+        # 仮配分だけで終了した場合も、入力検査から応答までの経過時間を一度だけ数える。
+        if p['overtimeGapTiers']:
+            elapsed = time.perf_counter() - measured_from
+            # 呼び出し側は0秒を計測不能とみなし、要求枠を全て消費する。
+            result['seconds'] = max(.001, round(elapsed, 3))
+            if 'timing' in result:
+                result['timing']['maxSeconds'] = requested_seconds
+        return result
+
     if p['overtimeGapTiers']:
         deadline = min(_deadline or float('inf'), started + seconds)
         rule['_workers'] = SEARCH_WORKERS if _deadline is None else 4
@@ -105,7 +119,7 @@ def dispatch(payload, *, _deadline=None):
                                    _deadline=min(deadline, started + seconds / 2), _workers=rule['_workers'])
                 baseline = allocation.get('assignments')
                 if baseline is None:
-                    return allocation
+                    return finish(allocation)
             if baseline is not None and any(e['code'] == 'structure' for e in validate(raw, baseline)):
                 return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表の形式を確認してください。']}
             planned = {st['id']: st['overtimeExact'] if st.get('overtimeExact') is not None else
@@ -154,14 +168,13 @@ def dispatch(payload, *, _deadline=None):
             result['diagnosis'] = solve(raw, seconds=diagnostic_seconds, seed=seed, allow_staffing_shortfall=True,
                                         allow_rule_exceptions=allow_exceptions, relax_wishes=True, _deadline=_deadline)
     if planned is not None:
-        result['seconds'] = round(time.monotonic() - started, 3)
         continuation = (result.get('search') or {}).get('resume')
         if continuation is not None:
             continuation['plannedOvertime'] = planned
         elif result['status'] == 'UNKNOWN':
             result['search'] = dict(result.get('search') or {}, continueRecommended=True,
                                     resume={'stage': 'conditions', 'plannedOvertime': planned})
-    return result
+    return finish(result)
 
 
 def initial_rank(raw, p, rows):
