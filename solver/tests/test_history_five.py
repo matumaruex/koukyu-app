@@ -67,6 +67,45 @@ class FiveDayHistoryTests(unittest.TestCase):
         self.assertEqual(checked['status'], 'VALID')
         self.assertEqual(checked['historyVerification']['providedDays']['s0'], 5)
 
+    def test_history_night_conflicts_limit_verification_without_changing_actuals(self):
+        for size in (5, 7):
+            for pair in (['night', 'off'], ['early', 'nightOff'], ['nightOff', 'late']):
+                with self.subTest(size=size, pair=pair):
+                    raw = fixture()
+                    row = raw['history']['s0'] = ['off'] * (size - 2) + pair
+                    if pair[0] == 'nightOff':
+                        row[-3] = 'night'
+                    p = normalize(raw)
+                    self.assertFalse(p['boundaryComplete'])
+                    self.assertEqual(p['history']['s0'][-size:], row)
+                    issue, = p['historyVerification']['issues']
+                    self.assertEqual(issue['reasons'], ['night_sequence'])
+                    self.assertEqual(issue['nightConflicts'], [
+                        {'day': 0, 'previous': pair[0], 'actual': pair[1]}])
+            raw = fixture()
+            raw['history']['s0'] = ['nightOff'] + ['off'] * (size - 3) + ['night', 'nightOff']
+            self.assertTrue(normalize(raw)['boundaryComplete'])
+        raw['history']['s0'] = ['night', 'off', 'nightOff', 'early', 'off', 'off', 'off']
+        issue, = normalize(raw)['historyVerification']['issues']
+        self.assertEqual([c['day'] for c in issue['nightConflicts']], [-5, -4, -3])
+
+    def test_history_warning_in_creation_and_recheck_preserves_current_rules(self):
+        raw = fixture()
+        raw['history']['s0'] = ['off', 'off', 'off', 'night', 'off']
+        original = deepcopy(raw)
+        result = solve(raw, seconds=5, optimize=False, allow_staffing_shortfall=True)
+        self.assertEqual(raw, original)
+        self.assertEqual(result['verificationScope'], 'PERIOD_ONLY')
+        checked = dispatch({'action': 'validate', 'input': raw, 'assignments': result['assignments']})
+        self.assertEqual(checked['status'], 'VALID')
+        self.assertEqual(checked['historyVerification'], result['historyVerification'])
+        self.assertFalse(checked['boundaryComplete'])
+        self.assertFalse(result['boundaryComplete'])
+        raw['history']['s0'][-1] = 'nightOff'
+        self.assertTrue(normalize(raw)['boundaryComplete'])
+        result['assignments']['s0']['1'] = 'early'
+        self.assertTrue(any(e['code'] == 'night_rest' for e in validate(raw, result['assignments'])))
+
     def test_long_unbroken_history_is_not_claimed_fully_verified(self):
         raw = fixture(); raw['staff'][0].update(maxConsecutive=6, canOvertime=False)
         raw['history']['s0'] = ['early'] * 5

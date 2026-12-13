@@ -13,6 +13,44 @@ const marks={early:'A',late:'B',night:'S',nightOff:'ー',off:'公',overtime:'残
 function paint(h,i,value){mode(h).value=value;mode(h).onchange();cells(h)[i].click();}
 function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('span').at(-1).text!==marks[value])paint(h,i,value);});}
 (async()=>{
+ // 前期だけの例外は保存可。入力・旧表・印刷・横表示でも該当箇所を表示する。
+ {
+  const e=harness(null,{current:raw});
+  e.ctx.setTab('requests');e.ctx.editHistory('a');
+  paint(e,3,'off');
+  const warning='夜勤の翌日は明け';
+  assert(e.nodes['dialog-body'].text.includes(warning));
+  assert(e.nodes['dialog-body'].text.includes('10月14日'));
+  await e.click('入力完了');
+  assert.equal(e.get('history().a.at(-2)'),'off');
+  assert(e.nodes.view.text.includes('「要」の職員'));
+  e.ctx.setTab('schedule');
+  e.eval("schedule().assignments={a:{'1':'off'},b:{'1':'part'}};schedule().workSignature=workInputSignature();schedule().meta={status:'VALID',boundaryComplete:true,historyVerification:{issues:[]}};render()");
+  assert(e.nodes.view.text.includes(warning));
+  const legacy=e.get('schedule()');
+  for(const table of ['monthTable()','monthTable(false,{landscape:true})']){
+   const text=e.eval(table).text;
+   assert(text.includes('職員A')&&text.includes(warning));
+   assert(!text.includes('公休と仮定'));
+  }
+  e.eval("saveTableDialog()");await e.click('保存する');
+  e.eval("schedule().history.a[5]='nightOff'");
+  assert.equal(e.eval('historyVerificationPanel(null)'),null);
+  assert(e.eval('withSavedTable(data.savedTables.at(-1),()=>monthTable())').text.includes(warning));
+  assert.equal(legacy.meta.boundaryComplete,true);
+  assert.equal(e.get('data.savedTables.at(-1).schedule.meta.boundaryComplete'),true);
+ }
+ {
+  const e=harness(null,{current:raw});
+  e.eval("schedule().history.a=['night','off','off','off','off','off','off'];editHistory('a')");
+  assert.equal(cells(e).length,7);
+  assert(e.nodes['dialog-body'].text.includes('10月9日'));
+  paint(e,1,'nightOff');await e.click('入力完了');
+  assert.deepEqual(e.get('history().a'),['night','nightOff','off','off','off','off','off']);
+  e.ctx.editHistory('a');assert.equal(cells(e).length,5);
+  assert.deepEqual(e.get("historyNightConflicts(['nightOff','off','early','off','night'])"),[]);
+  assert.deepEqual(e.get("historyNightConflicts(['off','nightOff','early','off','night']).map(c=>c.day)"),[-3,-2]);
+ }
  const h=harness(null,{current:raw});h.ctx.editHistory();assert.equal(h.get('state.tab'),'requests');assert(!h.nodes.dialog.open);h.ctx.editHistory('a');
  assert.equal(cells(h).length,5);assert.equal(h.nodes['dialog-body'].all('select').length,1);
  assert.deepEqual(cells(h).map(b=>b.all('span').at(-1).text),['公','A','S','ー','公']);
