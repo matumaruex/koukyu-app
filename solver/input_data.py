@@ -7,6 +7,17 @@ SHIFTS = ('off', 'early', 'late', 'overtime', 'night', 'nightOff', 'part')
 OVERTIME_MONTHLY_LIMIT = 6
 
 
+def history_night_conflicts(values):
+    """入力した隣接日だけを検査する。day=0 は今期初日の前日。"""
+    conflicts = []
+    for i in range(1, len(values)):
+        previous, actual = values[i-1:i+1]
+        if ((previous == 'night') != (actual == 'nightOff')
+                or (previous == 'nightOff' and actual != 'off')):
+            conflicts.append({'day': i + 1 - len(values), 'previous': previous, 'actual': actual})
+    return conflicts
+
+
 def history_verification(p):
     """5日で確定できる判定と、それ以前の実績が必要な判定を区別する。"""
     provided = {st['id']: len(p['history'].get(st['id'], [])) for st in p['staff']}
@@ -17,24 +28,29 @@ def history_verification(p):
         if not values:
             issues.append({'staff': sid, 'provided': 0, 'required': 5, 'reasons': ['missing']})
             continue
-        if len(values) == 7:
-            continue
-        reasons, required = [], 5
+        # 実績は例外でも保持し、確認範囲だけを制限する。7日の旧履歴も補完前に検査。
+        conflicts = history_night_conflicts(values)
+        reasons, required = [], len(values)
         resets = {'off', 'nightOff'} | ({'night'} if st['excludeNightFromConsecutive'] else set())
         lookback = (st['maxConsecutive'] or 3) + int(st['allowConsecutivePlus1'])
-        if lookback > len(values) and not any(v in resets for v in values):
+        if len(values) < 7 and lookback > len(values) and not any(v in resets for v in values):
             reasons.append('consecutive')
             required = max(required, lookback)
         if (p['partWeeklyLimit'] and st['type'] == 'part' and st['maxDaysPerWeek'] < 7
                 and p['start'].weekday() > len(values)):
             reasons.append('weekly')
             required = max(required, p['start'].weekday())
-        if (p['overtimeCycleLimit'] and st['type'] != 'part' and st['canOvertime']
+        if (len(values) < 7 and p['overtimeCycleLimit'] and st['type'] != 'part' and st['canOvertime']
                 and not any(v in ('off', 'nightOff', 'overtime') for v in values)):
             reasons.append('overtime_cycle')
             required = 7
+        if conflicts:
+            reasons.append('night_sequence')
         if reasons:
-            issues.append({'staff': sid, 'provided': len(values), 'required': required, 'reasons': reasons})
+            issue = {'staff': sid, 'provided': len(values), 'required': required, 'reasons': reasons}
+            if conflicts:
+                issue['nightConflicts'] = conflicts
+            issues.append(issue)
     return {'providedDays': provided, 'issues': issues}
 
 
