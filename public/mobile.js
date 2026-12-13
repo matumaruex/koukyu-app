@@ -256,7 +256,7 @@ function field(text,control){const label=el('label',text,'field');label.append(c
 function input(type,value,attrs={}){const e=el('input');e.type=type;e.value=value;for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);return e;}
 function select(entries,value){const e=el('select');for(const[v,t]of entries)e.append(option(v,t));e.value=value;return e;}
 function modal(title){$('dialog').setAttribute('aria-label',title);$('dialog').classList.remove('staff-dialog-shell','landscape-dialog');const d=$('dialog-body');d.replaceChildren();d.className='';closeGuard=null;const row=el('div',undefined,'dialog-heading');row.append(el('h2',title),button('閉じる',()=>{if(!closeGuard||closeGuard())$('dialog').close();}));d.append(row);if(!$('dialog').open)$('dialog').showModal();return d;}
-function setTab(t){if(t==='schedule'||t==='auto')state.mode=t==='auto'?'auto':'normal';state.tab=t;state.reorder=false;state.error=null;render();}
+function setTab(t){if(t!=='schedule')savedUndo=null;if(t==='schedule'||t==='auto')state.mode=t==='auto'?'auto':'normal';state.tab=t;state.reorder=false;state.error=null;render();}
 function render(){const s=schedule();ensureWorkSnapshot();if(s.workSignature&&workChanged()){if(!s.workSnapshot)RosterStorage.clearResult(s);clearTimeout(tableCheckTimer);tableCheck=null;}
  // 完成表（作成時の条件を含む）が端末に残ってから、サーバーからの再受け取りを終了する。
  if(persistWork()&&state.receivedJob){BackgroundJob.clear(state.receivedJob);state.receivedJob=null;}
@@ -642,6 +642,7 @@ function renderWorkingRoster(view){
 if(!hasTable())return;
 const stale=workChanged(),month=card();month.id='roster-result';month.tabIndex=-1;month.append(el('h2','現在の公休表'));
 if(stale)month.append(el('p','最新の条件とは異なる条件で作成した表です。','muted'));
+if(canUndoSaved())month.append(button('反映前に戻す',undoSavedTable,'secondary wide screen-only'));
 const editNotice=stale?(sameWorkingStaff()?button('この表を現在の条件で編集',resumeRosterEditing,'secondary screen-only'):el('p','作成時と対象職員が異なるため、この表は閲覧用です。','muted')):null;
 withWorkingTable(()=>{const meta=metadata();if(meta?.timing&&Number.isFinite(meta.seconds))month.append(el('p',`${meta.timing.mode==='complete'?'表示中の表の作成・改善':meta.timing.mode==='adaptive'?'通常作成':'追加計算'}：${meta.seconds.toFixed(1)}秒`,'muted'));
 const actions=el('div',undefined,'month-table-actions screen-only');actions.append(button('この表を保存',saveTableDialog,'primary'),button('印刷する（A4横）',()=>window.print()));appendResultReports(month,{check:!stale});month.append(monthTable(!stale,{onLandscape:()=>openLandscapeTable(),reportsShown:true,actions,editNotice}));});
@@ -958,17 +959,120 @@ function openLandscapeTable(record=null,position={}){
 function withSavedTable(record,fn){const oldData=data,oldYear=state.year,oldMonth=state.month,oldView=state.archiveView;try{data={staff:staffWithCurrentTeams(clone(record.staff)),preferences:clone(record.preferences),schedules:{[record.period]:clone(record.schedule)},...(record.autoHolidayPolicy?{autoHolidayPolicy:clone(record.autoHolidayPolicy)}:{})};[state.year,state.month]=record.period.split('-').map(Number);state.archiveView=true;return fn();}finally{data=oldData;state.year=oldYear;state.month=oldMonth;state.archiveView=oldView;}}
 function saveTableDialog(){if(!hasTable())return;ensureWorkSnapshot();const d=modal('この表を保存'),name=input('text',key()+' 公休表',{maxlength:80,required:''}),error=el('p','','danger');d.append(field('表の名前',name),el('p','新しく作っても、条件を変えても、この表は残ります。','muted'),error,button('保存する',()=>{const title=name.value.trim();if(!title){error.textContent='名前を入力してください。';return;}const record=workChanged()&&schedule().workSnapshot?{...clone(schedule().workSnapshot),id:crypto.randomUUID(),name:title,createdAt:new Date().toISOString()}:AutoRosterUI.active()?AutoRosterUI.capture(title,crypto.randomUUID()):RosterStorage.capture(data,key(),title,crypto.randomUUID());data.savedTables.push(record);if(!save(true)){data.savedTables.pop();error.textContent=state.storageError;return;}$('dialog').close();toast('保存した表に追加しました');},'primary wide'));}
 function deleteSavedTable(id){const record=data.savedTables.find(r=>r.id===id);if(!record||!confirm('「'+record.name+'」を削除しますか？'))return;const old=data.savedTables;data.savedTables=old.filter(r=>r.id!==id);if(!save(true)){data.savedTables=old;render();return;}render();toast('保存した表を削除しました');}
-function renderSaved(view){const c=card('保存した表');c.append(el('p','「開く」で表示する表を切り替えます。今の表も残す場合は、先に「この表を保存」を押してください。','muted'));if(!data.savedTables.length)c.append(el('p','まだ保存した表はありません。公休表の「この表を保存」から控えを残せます。','muted'));for(const r of [...data.savedTables].reverse()){const row=el('div',undefined,'saved-table-row');row.append(el('strong',r.name),el('p',r.period+' ／ '+new Date(r.createdAt).toLocaleString('ja-JP'),'muted'),button('開く',()=>openSavedTable(r.id),'wide'),button('削除',()=>deleteSavedTable(r.id),'plain danger'));c.append(row);}view.append(c);}
-async function openSavedTable(id){if(state.busy||state.loadError)return false;const record=data.savedTables.find(r=>r.id===id);if(!record)return false;const before=clone(data),previous={year:state.year,month:state.month,mode:state.mode,tab:state.tab,day:state.day};try{
+// 保存表の閲覧では、正本・表示期間・検査状態を切り替えない。
+function previewSavedTable(record){
+ const view=$('view'),panel=card(),back=button('保存一覧に戻る',()=>setTab('saved'),'secondary wide');
+ panel.append(back,el('h2',record.name),el('p','保存時の表を閲覧中です。現在の入力と作業表は変わりません。','muted'),
+  button('反映する内容を確認',()=>savedApplyDialog(record),'primary wide'),
+  button('印刷する（A4横）',()=>window.print(),'wide'));
+ const print=el('div',undefined,'print-only');
+ withSavedTable(record,()=>{
+  appendResultReports(panel);
+  panel.append(monthTable(false,{onLandscape:()=>openLandscapeTable(record),reportsShown:true}));
+  decorateRosterExplanations(panel);
+  print.append(monthTable());
+ });
+ view.replaceChildren(panel,print);
+ back.focus({preventScroll:true});
+ panel.scrollIntoView?.({block:'start'});
+}
+function savedInputChanges(record){
+ const current=data.schedules[record.period]||{},saved=record.schedule,period=[],common=[];
+ const [year,month]=RosterStorage.periodParts(record.period);
+ const date=day=>{const dt=dateAt(Number(day),year,month);return (dt.getUTCMonth()+1)+'月'+dt.getUTCDate()+'日';};
+ const dates=days=>[...(days||[])].sort((a,b)=>a-b).map(date).join('、')||'なし';
+ const shifts=row=>Object.entries(row||{}).map(([d,v])=>date(d)+' '+[v].flat().map(k=>LONG[k]).join('・')).join('、')||'なし';
+ const people=new Map([...record.staff,...data.staff].map(st=>[st.id,st.name]));
+ function change(list,label,a,b){if(a!==b)list.push(label+'：'+a+' → '+b);}
+ const count=v=>v?v.join('・'):'共通設定';
+ const slots=v=>(v.sundayReductionSlots||[0,1]).map(i=>['朝','昼','夕'][i]).join('・');
+ const a=data.preferences,b=record.preferences;
+ change(common,'必要人数（朝・昼・夕）',count(a.staffing.requiredStaff),count(b.staffing.requiredStaff));
+ change(common,'日曜の緩和上限',a.staffing.maxReducedSundays+'日',b.staffing.maxReducedSundays+'日');
+ change(common,'日曜の緩和時間帯',slots(a.staffing),slots(b.staffing));
+ change(common,'追加公休の差',a.maxExtraOffSpread+'日',b.maxExtraOffSpread+'日');
+ for(const d of new Set([...Object.keys(current.dailyRequiredStaff||{}),...Object.keys(saved.dailyRequiredStaff||{})])){
+  change(period,date(d)+' 必要人数（朝・昼・夕）',count(current.dailyRequiredStaff?.[d]),count(saved.dailyRequiredStaff?.[d]));
+ }
+ for(const [key,label,format] of [
+  ['paidLeave','有給',dates],['requests','希望休（有給含む）',dates],['shiftRequests','希望勤務',shifts],
+  ['excludedShifts','除外希望',shifts],['locked','固定勤務',shifts],['adjustments','調整指定',shifts],
+  ['adjustmentDraft','調整案',shifts],['requestReviewed','希望の確認',v=>v?'済':'未']
+ ]){
+  for(const id of new Set([...Object.keys(current[key]||{}),...Object.keys(saved[key]||{})])){
+   change(period,(people.get(id)||'職員')+' '+label,format(current[key]?.[id]),format(saved[key]?.[id]));
+  }
+ }
+ for(const [key,label] of [['fairnessExcludedStaff','公休比較から除外'],['nightRestRequiredStaff','希望休を夜勤後に配置']]){
+  const names=ids=>(ids||[]).map(id=>people.get(id)||'職員').sort().join('、')||'なし';
+  change(period,label,names(current[key]),names(saved[key]));
+ }
+ for(const [id,row] of Object.entries(saved.history||{})){
+  if(!current.history?.[id])period.push((people.get(id)||'職員')+' 前期：未入力 → '+row.map(v=>SHIFT[v]).join('・'));
+ }
+ return {period,common};
+}
+function savedApplyDialog(record){
+ const d=modal('反映する内容を確認'),{period,common}=savedInputChanges(record);
+ const missing=record.staff.filter(st=>!data.staff.some(v=>v.id===st.id));
+ d.append(el('p',record.period+'「'+record.name+'」の勤務を作業表に反映します。保存した控えは変わりません。'));
+ if(workPeriods(data).includes(record.period))d.append(el('p','この期間の作業表は置き換わります。今の表も残す場合は、先に「この表を保存」を使ってください。','danger'));
+ if(missing.length)d.append(el('p','職員一覧に追加されます：'+missing.map(st=>st.name).join('、'),'danger'));
+ d.append(el('p','選択しなければ現在の入力と共通設定を使います。登録済みの職員条件・対象設定・入力済みの前期実績は維持します。','muted'));
+ function choice(text,changes){
+  if(!changes.length)return null;
+  const label=el('label',undefined,'check'),box=input('checkbox','1'),list=el('ul');
+  box.checked=false;label.append(box,el('strong',text));
+  for(const line of changes)list.append(el('li',line));
+  d.append(label,el('p','現在 → 保存時','muted'),list);
+  return box;
+ }
+ const inputs=choice('この期間の入力も保存時に戻す',period);
+ const settings=choice('全期間の共通設定も保存時に戻す',common);
+ d.append(button('作業表に反映する',()=>{
+  if(!$('dialog').open||!data.savedTables.includes(record))return;
+  const restoreInput=!!inputs?.checked,restoreSettings=!!settings?.checked;
+  if((restoreInput||restoreSettings)&&!confirm([restoreInput?'この期間の入力':'',restoreSettings?'全期間の共通設定':''].filter(Boolean).join('と')+'を保存時の内容で上書きします。よろしいですか？'))return;
+  $('dialog').close();
+  return openSavedTable(record.id,{restoreInput,restoreSettings});
+ },'primary wide'),button('キャンセル',()=>$('dialog').close(),'secondary wide'));
+}
+// 反映直後だけ元に戻せる。非同期の検査結果以外に変更があれば、後の編集を優先する。
+let savedUndo=null;
+function savedUndoKey(){return JSON.stringify(data,(k,v)=>k==='meta'?undefined:v);}
+function canUndoSaved(){
+ if(savedUndo&&(state.busy||state.tab!=='schedule'||savedUndo.period!==key()||savedUndo.after!==savedUndoKey()))savedUndo=null;
+ return !!savedUndo;
+}
+function undoSavedTable(){
+ if(!canUndoSaved()||!storageCurrent())return;
+ const {before,previous}=savedUndo,after=data,year=state.year,month=state.month;
+ data=before;state.year=previous.year;state.month=previous.month;
+ if(!persistOpenedTable('反映前の状態を保存できませんでした。現在の内容を残しています。')){
+  data=after;state.year=year;state.month=month;render();return;
+ }
+ savedUndo=null;clearTimeout(tableCheckTimer);tableCheck=null;
+ state.day=previous.day;state.error=null;render();toast('反映前の状態に戻しました');
+}
+function renderSaved(view){const c=card('保存した表');c.append(el('p','「開く」で保存時の表を閲覧できます。今の表も残す場合は、反映前に「この表を保存」を使ってください。','muted'));if(!data.savedTables.length)c.append(el('p','まだ保存した表はありません。公休表の「この表を保存」から控えを残せます。','muted'));for(const r of [...data.savedTables].reverse()){const row=el('div',undefined,'saved-table-row');row.append(el('strong',r.name),el('p',r.period+' ／ '+new Date(r.createdAt).toLocaleString('ja-JP'),'muted'),button('開く',()=>previewSavedTable(r),'wide'),button('削除',()=>deleteSavedTable(r.id),'plain danger'));c.append(row);}view.append(c);}
+async function openSavedTable(id,{restoreInput=false,restoreSettings=false}={}){
+if(state.busy||state.loadError)return false;
+if(BackgroundJob.load()){state.error='作成結果を再取得するか、受け取りを取り消してから反映してください。';render();return false;}
+const record=data.savedTables.find(r=>r.id===id);if(!record)return false;const before=clone(data),previous={year:state.year,month:state.month,mode:state.mode,tab:state.tab,day:state.day};try{
 prepareWorkSnapshots();
 const registered=new Set(data.staff.map(st=>st.id)),period=data.schedules[record.period];
 const missing=record.staff.filter(st=>!registered.has(st.id));
 if(data.staff.length+missing.length>40)throw Error('保存時の職員と現在の職員を合わせると40人を超えるため、開けません。');
 const excluded=period?new Set(period.excludedStaff||[]):new Set(data.staff.filter(st=>st.excludedByDefault).map(st=>st.id));
-const s=clone(record.schedule),savedExcluded=new Set(s.excludedStaff||[]);
+const s=restoreInput?clone(record.schedule):clone(period||{requests:{}});
+const savedExcluded=new Set(record.schedule.excludedStaff||[]);
+if(!restoreInput){
+ RosterStorage.clearResult(s);
+ s.assignments=clone(record.schedule.assignments);
+}
 for(const st of missing)if(savedExcluded.has(st.id))excluded.add(st.id);
 data.staff=[...data.staff,...clone(missing)];
-data.preferences=clone(record.preferences);
+if(restoreSettings)data.preferences=clone(record.preferences);
 s.history={...(s.history||{}),...clone(period?.history||{})};
 for(const field of ['workSnapshot','previous','meta','retryLong'])delete s[field];
 s.excludedStaff=[...excluded];
@@ -990,7 +1094,9 @@ if((savedSignature&&!usesNightGapSpacing(savedSignature))||savedStaff.length!==c
  s.workSignature=workInputSignature();
  ensureWorkSnapshot();
 }
-if(!persistOpenedTable()){data=before;Object.assign(state,previous);render();return false;}}catch(e){data=before;Object.assign(state,previous);state.error=e.message||'表を開けませんでした。元の表を残しています。';render();return false;}clearTimeout(tableCheckTimer);tableCheck=null;state.tab='schedule';state.failure=null;state.creationFailure=null;state.error=null;askPersist();render();$('roster-result')?.scrollIntoView?.({block:'start'});await validateCurrent();return true;}
+if(!persistOpenedTable()){data=before;Object.assign(state,previous);render();return false;}}catch(e){data=before;Object.assign(state,previous);state.error=e.message||'表を開けませんでした。元の表を残しています。';render();return false;}clearTimeout(tableCheckTimer);tableCheck=null;state.tab='schedule';state.failure=null;state.creationFailure=null;state.error=null;
+savedUndo={before,previous,period:key(),after:savedUndoKey()};
+askPersist();render();$('roster-result')?.scrollIntoView?.({block:'start'});await validateCurrent();return true;}
 
 // 勤務形態・夜勤の曜日・残の可否から、その日に入れる勤務（計算側と同じ条件）。
 function allowedShifts(st,d){if(st.type==='part')return ['off','part'];const a=['off','nightOff'],w=dateAt(d).getUTCDay();if(st.dayShiftType!=='late')a.push('early');if(st.dayShiftType!=='early')a.push('late');if(st.canOvertime)a.push('overtime');if(st.nightShiftType==='all'||(st.nightShiftType==='weekday'&&w>=1&&w<=4))a.push('night');return a;}
