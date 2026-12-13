@@ -27,6 +27,28 @@ class BackgroundApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args[-1],DIGEST)
         self.assertNotIn(TOKEN,repr(args))
 
+    async def test_new_job_waits_for_authorized_receipt_and_keeps_legacy_start(self):
+        from solver.background import create_after_receipt, receipt_key
+        run = Run(state='running')
+        run.attributes = AsyncMock(return_value={'access_hash': DIGEST, 'receipt': 'waiting'})
+        with patch('api.background.workflow.start', new=AsyncMock(return_value=run)) as start:
+            code, data = await handle(dict(action='start', token=TOKEN, mode='normal', requireReceipt=True,
+                                           input={'staff': [{'id': 's0', 'name': '架空'}]}))
+            self.assertEqual((code, data), (200, {'runId': run.run_id}))
+            start.assert_awaited_once_with(create_after_receipt, {'staff': [{'id': 's0'}]}, None, DIGEST)
+        req = dict(action='status', token=TOKEN, runId=run.run_id)
+        with patch('api.background.workflow.get_run', return_value=run), \
+                patch('api.background.StartReceipt.resume', new=AsyncMock()) as confirm:
+            self.assertEqual(await handle(req), (200, {'status': 'not_ready'}))
+            self.assertEqual((await handle(dict(req, token='b'*64, confirmStart=True)))[0], 403)
+            confirm.assert_not_awaited()
+            await handle(dict(req, confirmStart=True))
+            confirm.assert_awaited_once_with(receipt_key(run.run_id, DIGEST))
+            run.state = 'completed'
+            run.return_value = AsyncMock(return_value={'startExpired': True})
+            self.assertEqual(await handle(dict(req, confirmStart=True)), (200, {'status': 'expired'}))
+            self.assertEqual(confirm.await_count, 1)
+
     async def test_read_requires_matching_secret(self):
         with patch('api.background.workflow.get_run',return_value=Run()):
             code,result=await handle({'action':'status','token':'b'*64,'runId':'wrun_TEST123'})

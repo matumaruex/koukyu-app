@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import urlparse
 from vercel import workflow
-from solver.background import create_schedule
+from solver.background import StartReceipt, create_after_receipt, create_schedule, receipt_key
 
 _TOKEN = re.compile(r'^[0-9a-f]{64}$')
 _RUN = re.compile(r'^wrun_[A-Za-z0-9]+$')
@@ -24,7 +24,10 @@ async def handle(payload):
             return 400, {'error': '作成条件を確認してください。'}
         raw = dict(raw)
         raw['staff'] = [{k:v for k,v in st.items() if k != 'name'} for st in raw['staff'] if isinstance(st, dict)]
-        run = await workflow.start(create_schedule, mode, raw, policy, payload.get('initialAssignments'), digest)
+        if payload.get('requireReceipt') is True:
+            run = await workflow.start(create_after_receipt, raw, payload.get('initialAssignments'), digest)
+        else:
+            run = await workflow.start(create_schedule, mode, raw, policy, payload.get('initialAssignments'), digest)
         return 200, {'runId': run.run_id}
     run_id = payload.get('runId')
     if action not in ('status','cancel') or not isinstance(run_id, str) or not _RUN.fullmatch(run_id):
@@ -41,7 +44,18 @@ async def handle(payload):
         return 200, {'status': 'cancelled'}
     status = await run.status()
     if status == 'completed':
-        return 200, {'status': status, 'result': await run.return_value()}
+        result = await run.return_value()
+        if isinstance(result, dict) and result.get('startExpired'):
+            return 200, {'status': 'expired'}
+        return 200, {'status': status, 'result': result}
+    if status in ('pending', 'running') and attributes.get('receipt') == 'waiting':
+        if payload.get('confirmStart') is True:
+            # 再送されても同じ作成IDの待機を解くだけで、新しい計算は作らない。
+            try:
+                await StartReceipt().resume(receipt_key(run_id, digest))
+            except workflow.HookNotFoundError:
+                pass  # 登録直前、または既に受領済み。次の状況確認で再照合する。
+        return 200, {'status': 'not_ready'}
     stage = saved_stage if (saved_stage := attributes.get('stage')) in ('conditions', 'overtime', 'overtime_fairness', 'placement', 'improvement') else None
     return 200, {'status': status, 'stage': stage}
 
