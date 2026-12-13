@@ -1042,7 +1042,7 @@ d.append(lab,el('p','固定は選んだ日だけに適用します。今期内�
 async function api(payload,timeoutMs=85000){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);if(state.busy)state.activeRequest=controller;try{const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});let v;try{v=await r.json();}catch(e){throw Error('計算サービスに接続できませんでした。もう一度お試しください。');}if(!r.ok)throw Error(v.error||'計算を完了できませんでした。');return v;}catch(e){if(e.name==='AbortError')throw Error('通信が時間切れになりました。もう一度お試しください。');throw e;}finally{if(state.activeRequest===controller)state.activeRequest=null;clearTimeout(timeout);}}
 function busy(on){state.busy=on;if(on){clearTimeout(tableCheckTimer);tableCheck=null;state.progressStart=Date.now();timer=setInterval(()=>{if($('elapsed'))$('elapsed').textContent=`${Math.floor((Date.now()-state.progressStart)/1000)}秒 経過`;},1000);}else{clearInterval(timer);for(const e of document.querySelectorAll('button,input,select'))e.disabled=false;}render();}
 // 応答を待たずに操作を戻し、後から届いた結果や続きの計算を採用しない。
-function cancelGeneration(){if(!state.busy)return;BackgroundJob.cancel(state.backgroundJob);state.backgroundJob=null;state.generation=(state.generation||0)+1;state.activeRequest?.abort();state.activeRequest=null;state.progressStage=null;state.error=hasTable()?'作成を中止しました。元の表は残っています。':'作成を中止しました。';busy(false);showCreationSection('notice');}
+function cancelGeneration(){if(!state.busy)return;const remote=!!state.backgroundJob;BackgroundJob.cancel(state.backgroundJob);state.backgroundJob=null;state.generation=(state.generation||0)+1;state.activeRequest?.abort();state.activeRequest=null;state.progressStage=null;state.error=hasTable()?'作成を中止しました。元の表は残っています。':'作成を中止しました。';if(remote)state.error+='通信状況によってはサーバーで計算が続く場合があります。';busy(false);showCreationSection('notice');}
 // 人数不足は表に出して作る。夜勤は毎日1人が必須なので不足扱いにしない。
 function staffingShortfall(e){return ['coverage','sunday_limit'].includes(e.code);}
 // 中間ルール（守ると作れないときだけ最小限破る）：連勤上限・連勤＋1・日勤の種類（許可した人のみ）・連休なし・夜勤の端数・連休の回数の差。
@@ -1052,7 +1052,9 @@ function errorsText(errors,map){const labels={adjustment:'調整指定と異な�
 function showCreationSection(id){const target=$(id);if(!target)return;target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start',behavior:'instant'});}
 async function generate(mode='new',allowShortfall=true,resumed=null){
 if(AutoRosterUI.active())return AutoRosterUI.generate();
-if(state.loadError||state.busy||!editorReady)return;ensureWorkSnapshot();persistWork();if(storageBlocked)return;if(!activeStaff().length){state.error='今期に入れる職員を1人以上オンにしてください。';render();return;}
+if(state.loadError||state.busy||!editorReady)return;
+if(!resumed&&BackgroundJob.load()){state.error='前の作成結果を再取得するか、受け取りを取り消してください。';render();return;}
+ensureWorkSnapshot();persistWork();if(storageBlocked)return;if(!activeStaff().length){state.error='今期に入れる職員を1人以上オンにしてください。';render();return;}
 const s=schedule(),payload=clone(inputData()),improve=mode==='improve'||mode===60,initial=improve&&!workChanged()&&(ready()||metadata()?.status==='DRAFT')?toRemote(s.assignments,payload.map):undefined,generation=state.generation=(state.generation||0)+1;
 const previous=hasTable();
 if(initial){
@@ -1077,8 +1079,8 @@ if(['localhost','127.0.0.1','::1'].includes(window.location?.hostname)){
 }else{
  const job=resumed||await BackgroundJob.start({mode:'normal',input:payload.p,initialAssignments:initial},{mode:'normal',period:key(),signature:payload.signature,tableSignature:JSON.stringify(s.assignments),startOvertime},current);
  if(!current()){BackgroundJob.cancel(job);return;}state.backgroundJob=job;
- state.progressStage='画面を離れても作成を続けます。戻ると結果を確認できます。';render();
- run=await BackgroundJob.wait(job,{isCurrent:current,onWait:(offline,stage)=>{const label={conditions:'人数と夜勤',overtime:'必要人数の超過と残業の合計',overtime_fairness:'残業回数の公平さ',placement:'配置のバランス'}[stage];state.progressStage=offline?'通信が戻り次第、作成状況を確認します。':(stage==='improvement'?'作成した表をもとに追加改善しています。':label?'いまは'+label+'を調整中です。':'作成中です。')+'画面を離れても作成を続けます。';render();}});
+ state.progressStage='作成IDを保存しました。計算の開始を確認しています。';render();
+ run=await BackgroundJob.wait(job,{isCurrent:current,onWait:(offline,stage)=>{const label={conditions:'人数と夜勤',overtime:'必要人数の超過と残業の合計',overtime_fairness:'残業回数の公平さ',placement:'配置のバランス'}[stage];state.progressStage=offline?'通信を再確認しています。':stage==='starting'?'計算の開始を確認しています。':(stage==='improvement'?'作成した表をもとに追加改善しています。':label?'いまは'+label+'を調整中です。':'作成中です。')+'画面を離れても作成を続けます。';render();}});
 }
 if(!current())return;
 if(!completeRun(run,payload)){
@@ -1117,7 +1119,12 @@ else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConfli
  state.failure={title:Array.isArray(r.fixedGapConflicts)?'今回の残業配分では表を作れません':'この条件では表を作れません',notes:[first.lead],items,signature:payload.signature};}
 else if(r?.status==='UNKNOWN'){s.retryLong=payload.signature;state.error='時間内に表の成立を確認できませんでした。不可能と判定したわけではありません。';}
 else state.error=(r?.errors||[]).map(e=>typeof e==='string'?e:'入力を確認してください').join('／')||'今回の条件で表を作成できませんでした。';
-}catch(e){if(current())state.error=e.message;}finally{if(state.generation===generation){state.progressStage=null;if(editorReady&&state.backgroundJob&&state.backgroundJob!==state.receivedJob)BackgroundJob.clear(state.backgroundJob);state.backgroundJob=null;busy(false);showCreationSection(state.error?'notice':hasTable()?'roster-result':'creation-panel');}}
+}catch(e){
+ if(current()){
+  if(e.keepJob)state.backgroundJob=null; // 受け取り情報は消さず、同じIDで再開する。
+  state.error=e.message;
+ }
+}finally{if(state.generation===generation){state.progressStage=null;if(editorReady&&state.backgroundJob&&state.backgroundJob!==state.receivedJob)BackgroundJob.clear(state.backgroundJob);state.backgroundJob=null;busy(false);showCreationSection(state.error?'notice':hasTable()?'roster-result':'creation-panel');}}
 }
 
 // 条件と表の両方を照合し、変更中に戻った古い確認結果は採用しない。

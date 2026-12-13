@@ -1,6 +1,5 @@
 """通常作成を端末から切り離して進めるための検証用ロジック。"""
 
-from time import monotonic
 from .period_balance import extra_misses_allowed
 
 
@@ -112,14 +111,14 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
             req['improvementPass'] = True
         if compare_initial and not rounds:
             req['compareInitial'] = True
-        started = monotonic()
         r = await solve(req)
         if not rounds:
             initial_rank = r.get('initialRank')
         last = r
         elapsed = r.get('seconds')
         if not isinstance(elapsed, (float, int)) or isinstance(elapsed, bool) or elapsed < 0:
-            elapsed = monotonic() - started
+            # ワークフロー本体で実時計を読まず、計算ステップで記録した値を再生する。
+            elapsed = r.get('workerSeconds', 0)
         reported = r.get('seconds')
         spent += reported if type(reported) in (int, float) and reported > 0 else budget
         seconds += elapsed
