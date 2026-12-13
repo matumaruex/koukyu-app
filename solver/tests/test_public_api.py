@@ -1,6 +1,7 @@
 """公開する窓口が不正入力や未検査の表を通さないことを確認する。"""
 import json
 import unittest
+from api.schedule import handler
 from solver.app_server import AppHandler
 from solver.benchmark import cases
 from solver.service import dispatch
@@ -20,6 +21,16 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(self.request('/creation-workflow.js?v=34')[0], 200)
         for script in ('consecutive-rest.js', 'overtime-cycles.js', 'auto-holiday-policy.js', 'auto-creation-workflow.js', 'auto-roster-ui.js'):
             self.assertEqual(self.request('/' + script + '?v=41')[0], 200)
+
+    def test_app_version_matches_footer_and_legacy_api_version_is_preserved(self):
+        html = self.request('/')[1].decode('utf-8')
+        for endpoint in (handler, AppHandler):
+            status, body = request(endpoint, '/api/schedule')
+            self.assertEqual(status, 200)
+            health = json.loads(body)
+            self.assertEqual(health['version'], '3.103')
+            self.assertEqual(health['apiVersion'], health['version'])
+            self.assertIn(f"<footer>公休表 {health['appVersion']}</footer>", html)
 
     def test_cross_origin_and_invalid_json(self):
         self.assertEqual(self.request('/api/schedule', '{}', {'Origin': 'https://example.com', 'Content-Type': 'application/json'})[0], 403)
