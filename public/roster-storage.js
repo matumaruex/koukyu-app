@@ -76,6 +76,57 @@ const RosterStorage=(()=>{
     for(const s of Object.values(data.schedules))clearResult(s);
     data.schemaVersion=4;return data;
   }
+  // 端末の入力は従来どおり版4。作業表付きファイルだけ版5にして旧画面での部分読込を防ぐ。
+  function backup(data,work){
+    const out=persisted(data);
+    if(Object.keys(work.schedules).length){
+      out.schemaVersion=5;
+      out.work=work;
+    }
+    out.exportDate=new Date().toISOString();
+    return out;
+  }
+  function prepareFile(raw,validate,shifts){
+    if(raw?.schemaVersion!==5){
+      if(raw?.work!==undefined)throw Error('作業表付きバックアップの形式を確認してください。');
+      return {data:prepare(raw,validate)};
+    }
+    const {work,...input}=raw;
+    const isMap=v=>v&&typeof v==='object'&&!Array.isArray(v);
+    if(work?.version!==2||!isMap(work.schedules)||!Object.keys(work.schedules).length)
+      throw Error('バックアップに作業表がありません。');
+    periodParts(work.activePeriod);
+    const data=prepare({...input,schemaVersion:4},validate);
+    // 一部の期間を飛ばして切り替えない。全期間の検査後に呼び出し元がまとめて保存する。
+    for(const [period,w] of Object.entries(work.schedules)){
+      const [year,month]=periodParts(period),days=new Date(Date.UTC(year,month,0)).getUTCDate();
+      const schedule=data.schedules[period];
+      const invalid=()=>{throw Error(period+' の作業表を確認してください。読み込みを中止しました。');};
+      if(!schedule||!isMap(w)||typeof w.workSignature!=='string'||!w.workSignature||
+         !isMap(w.assignments)||!hasTable(w)||w.meta!=null&&!isMap(w.meta))invalid();
+      let snapshot;
+      if(w.workSnapshot!==undefined){
+        const record=w.workSnapshot;
+        if(record?.period!==period||record.creationMode==='auto')invalid();
+        snapshot=prepare({schemaVersion:4,staff:[],schedules:{},savedTables:[record]},validate).savedTables[0];
+        if(JSON.stringify(snapshot.schedule.assignments)!==JSON.stringify(w.assignments))invalid();
+      }
+      const staffIds=new Set((snapshot||data).staff.map(st=>st.id));
+      for(const [id,row] of Object.entries(w.assignments)){
+        if(!staffIds.has(id)||!isMap(row))invalid();
+        for(const [day,shift] of Object.entries(row)){
+          if(!/^[1-9]\d?$/.test(day)||Number(day)>days||typeof shift!=='string'||!Object.hasOwn(shifts,shift))invalid();
+        }
+      }
+      schedule.assignments=w.assignments;
+      schedule.workSignature=w.workSignature;
+      if(snapshot)schedule.workSnapshot=snapshot;
+      if(w.meta)schedule.meta=w.meta;
+      if(typeof w.adjustmentOrigin==='string')schedule.adjustmentOrigin=w.adjustmentOrigin;
+      if(w.nightGapSpacing===false)schedule.nightGapSpacing=false;
+    }
+    return {data,activePeriod:work.activePeriod};
+  }
   // 手入力済みの人を上書きせず、指定した保存表から不足する前期履歴だけを取り込む。
   function takeHistory(record,period,staff,manual,shiftNames){
     const [y,m]=periodParts(period),date=new Date(Date.UTC(y,m-2,1));
@@ -89,6 +140,6 @@ const RosterStorage=(()=>{
     }
     return {history:out,added};
   }
-  return {prepare,persisted,capture,clearResult,takeHistory,periodParts,snapshotStaff};
+  return {prepare,backup,prepareFile,persisted,capture,clearResult,takeHistory,periodParts,snapshotStaff};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=RosterStorage;

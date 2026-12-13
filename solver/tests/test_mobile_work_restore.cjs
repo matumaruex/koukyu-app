@@ -7,7 +7,7 @@ const raw={staff,schedules:{'2026-10':{assignments:{},requests:{a:[7]},locked:{a
 const table="schedule().assignments={a:{'1':'early','8':'early'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',boundaryComplete:true,tableSignature:JSON.stringify(schedule().assignments)};render();";
 const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.get('koukyu_v4_data')),...extra},stored:{koukyu_v4_work:from.values.get('koukyu_v4_work')}});
 (async()=>{
- // 作業中の表は入力データとは別のキーに残し、入力データ・書き出しには入れない。
+ // 作業中の表は入力データとは別のキーに残し、入力データには混ぜず、書き出しには別枠で含める。
  const h=harness(raw);h.eval(table);
  const work=JSON.parse(h.values.get('koukyu_v4_work'));
  assert.deepEqual(work.schedules['2026-10'].assignments.a,{'1':'early','8':'early'});
@@ -15,6 +15,7 @@ const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.g
  assert.deepEqual(JSON.parse(h.values.get('koukyu_v4_data')).schedules['2026-10'].assignments,{});
  const exported=JSON.parse(await h.ctx.backupFile().text());
  assert.deepEqual(exported.schedules['2026-10'].assignments,{});
+ assert.deepEqual(exported.work,work);
  assert.equal(h.timers.length,0);
 
  // 開き直すと、表と確認結果がそのまま戻る。
