@@ -4,6 +4,9 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse
 from solver.service import dispatch
 
+APP_VERSION = '3.134'
+API_VERSION = '3.103'  # 既存の version は互換性のため残す。
+
 
 class handler(BaseHTTPRequestHandler):
     def reply(self, status, data):
@@ -17,7 +20,8 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.reply(200, {'version': '3.103', 'ready': True})
+        self.reply(200, {'version': API_VERSION, 'apiVersion': API_VERSION,
+                         'appVersion': APP_VERSION, 'ready': True})
 
     def do_POST(self):
         origin = self.headers.get('Origin')

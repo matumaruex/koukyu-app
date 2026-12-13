@@ -20,6 +20,20 @@ async function edit(h,day,shift,fixed){
  await h.click('変更を反映');await new Promise(setImmediate);
 }
 (async()=>{
+ {
+  const end=start(Object.fromEntries(Array.from({length:31},(_,i)=>[i+1,'off'])),{});
+  end.eval("editShift(data.staff[0],31)");
+  const dialog=end.nodes['dialog-body'];
+  assert(dialog.text.includes('次期の勤務には自動で反映されません'));
+  assert(dialog.text.includes('前期の表から取り込む'));
+  dialog.all('select')[0].value='night';
+  await end.click('変更を反映');await new Promise(setImmediate);
+  end.eval('saveTableDialog()');await end.click('保存する');
+  end.eval("changePeriod(1);setTab('requests')");
+  assert.deepEqual(end.get('history()'),{});
+  await end.click('前期の表から取り込む','view');await end.click('未入力の人だけ取り込む');
+  assert.equal(end.get('history().a.at(-1)'),'night');
+ }
  // 夜勤・明け・公休を開いてそのまま確定しても、固定も検査結果も変わらない。
  for(const day of [1,2,3]){
   const h=start(),before=snapshot(h);
