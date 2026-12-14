@@ -492,6 +492,11 @@ counts.sort((a,b)=>b[1].length-a[1].length).slice(0,3).forEach(([d,a])=>items.pu
 const weekendNight=activeStaff().filter(st=>st.type!=='part'&&st.nightShiftType==='all').length;if(weekendNight<=3)items.push(`金土日の夜勤に入れる職員が${weekendNight}人です。`);const overtime=activeStaff().filter(st=>st.type!=='part'&&st.canOvertime).length;if(overtime<=2)items.push(`残（通し）ができる職員が${overtime}人です。朝と夕方の人数が足りなくなりやすくなります。`);
 items.push('公休の日数・固定設定、連休の必須回数、連勤上限、残できる人、パートの勤務時間');
 return {lead:'原因を自動で絞り込めませんでした。次の点を見直してください。',items};}
+function gapMinimumNote(ids,map){
+ if(!Array.isArray(ids)||!ids.length)return '';
+ const staff=activeStaff(),names=ids.map(id=>staff.find(st=>st.id===map[id])?.name).filter(Boolean);
+ return names.length?names.join('、')+'は中1日の残業が決まっているため、月4回以上が必要です。ほかの日にも残業を入れられるか確認してください。':'';
+}
 function fixedGapIssues(conflicts,map){
  if(!conflicts?.length)return null;
  const items=conflicts.map(({staff,count,days})=>{
@@ -502,11 +507,12 @@ function fixedGapIssues(conflicts,map){
    if(day<=0)kinds.push('前期の残業実績');
    if(s.shiftRequests?.[id]?.[day]==='overtime')kinds.push('残業希望');
    if(s.locked?.[id]?.[day]==='overtime')kinds.push('残業の固定');
+   if(s.adjustments?.[id]?.[day]==='overtime')kinds.push('調整指定');
    return dateLabel(day)+' '+(kinds.join('・')||'残業');
   });
   return `${name}（月${count}回の配分）：${days.map(dateLabel).join('・')}の残業が中1日で${days.length}回続きます。内訳：${sources.join('、')}。`;
  });
- return {lead:'前期実績・希望勤務・固定勤務で決まる次の残業が、今回の配分と両立しません。',items};
+ return {lead:'前期実績・希望勤務・固定勤務・調整指定で決まる次の残業が、今回の配分と両立しません。',items};
 }
 function failurePanel(f){const box=resultReport(f.title,'error','作成できません');box.className+=' problem';box.setAttribute('role','alert');for(const t of f.notes)box.append(el('p',t));
 const list=el('ul');for(const t of f.items.slice(0,8))list.append(el('li',t));box.append(list);if(f.items.length>8){
@@ -515,7 +521,7 @@ const list=el('ul');for(const t of f.items.slice(0,8))list.append(el('li',t));bo
  more.append(el('summary',`残り${f.items.length-8}件を表示`),rest);
  box.append(more);
 }
-if(inputData().p.overtimeGapTiers)box.append(el('p','残業間隔は職員別の月の配分を固定して確認します。固定した配分で作れない場合があります。'));
+if(inputData().p.overtimeGapTiers)box.append(el('p','中1日の残業には月4回以上が必要です。中1日で3回連続する残業は禁止です。職員別の回数を決めてから配置するため、今回の配分で作れない場合があります。'));
 const fixed=activeStaff().filter(st=>st.type!=='part'&&st.canOvertime&&st.overtimeExact!=null);
 if(fixed.length)box.append(el('p','残業の確定数：'+fixed.map(st=>`${st.name} ${st.overtimeExact}回（今期上限${overtimeProfile(st).cap}回）`).join('、')));
 const row=el('div',undefined,'actions');row.append(button('希望を見直す',()=>setTab('requests'),'secondary'),button('職員の条件を見直す',()=>setTab('staff'),'secondary'));box.append(row,el('p','人数不足は表に表示して出力します。夜勤は毎日1人必要です。連勤上限・日勤の種類（許可した人）・連休なし・夜勤の端数・連休の回数の差は、守ると作れないときだけ最小限破って表に表示します。それ以外が両立しない場合は、条件の見直しが必要です。','small'));return box;}
@@ -765,6 +771,12 @@ function overtimeProfile(st){const n=days(),off=AutoRosterUI.active()?(schedule(
 function overtimeFairnessSummary(){
 const rows=activeStaff().filter(st=>st.type!=='part'&&st.canOvertime).map(st=>({st,count:Array.from({length:days()},(_,i)=>schedule().assignments[st.id]?.[i+1]).filter(k=>k==='overtime').length,profile:overtimeProfile(st)})),box=el('div',undefined,'result-fairness');
 if(!rows.length)return box;
+const minimumStaff=metadata()?.allocation?.overtimeGapMinimumStaff;
+if(Array.isArray(minimumStaff)&&minimumStaff.length){
+ const map=inputData().map;
+ const affected=rows.filter(r=>r.count>=4&&r.st.overtimeExact==null&&minimumStaff.some(id=>map[id]===r.st.id));
+ if(affected.length)box.append(el('p','前期実績や希望・固定・調整指定で中1日の残業があるため、月4回以上が必要です。対象は'+affected.map(r=>r.st.name+'（'+r.count+'回）').join('、')+'です。'));
+}
 if(!AutoRosterUI.active()&&schedule().creationMode!=='auto'&&rows.some(r=>r.st.overtimePreference||r.st.overtimeExact!=null)){
  const total=rows.reduce((a,r)=>a+r.count,0),meta=metadata(),proof=normalProofApplies(meta)&&meta?.overtimeFairness,map=inputData().map;
  box.append(el('p','残業の配分：職員ごとの希望を反映し、同じ残業合計の中で調整しています。'));
@@ -1233,7 +1245,7 @@ else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConfli
  const [first,...additional]=reports;
  const items=[...first.items];
  for(const report of additional)items.push(...report.items.map(text=>report.lead+' '+text));
- state.failure={title:Array.isArray(r.fixedGapConflicts)?'今回の残業配分では表を作れません':'この条件では表を作れません',notes:[first.lead],items,signature:payload.signature};}
+ state.failure={title:Array.isArray(r.fixedGapConflicts)?'今回の残業配分では表を作れません':'この条件では表を作れません',notes:[first.lead,gapMinimumNote(r.overtimeGapMinimumStaff,payload.map)].filter(Boolean),items,signature:payload.signature};}
 else if(r?.status==='UNKNOWN'){s.retryLong=payload.signature;state.error='時間内に表の成立を確認できませんでした。不可能と判定したわけではありません。';}
 else state.error=(r?.errors||[]).map(e=>typeof e==='string'?e:'入力を確認してください').join('／')||'今回の条件で表を作成できませんでした。';
 }catch(e){

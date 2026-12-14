@@ -2,8 +2,8 @@
 import time
 from .period_balance import severe_staff
 from .engine import SEARCH_WORKERS, solve
-from .input_data import OVERTIME_MONTHLY_LIMIT, normalize
-from .validator import fixed_gap_conflicts, validate
+from .input_data import OVERTIME_MONTHLY_LIMIT, normalize, overtime_profile
+from .validator import fixed_gap_conflicts, fixed_overtime_gaps, validate
 from .night_preferences import report
 from .night_distribution import report as distribution_report
 from .quality_search import STAGES
@@ -15,6 +15,14 @@ from .table_rank import table_rank
 ADAPTIVE_MIN_SECONDS = 15
 ADAPTIVE_AFTER_FIRST = 10
 DIAGNOSIS_SECONDS = 20
+
+
+def needs_four_overtimes(p, st):
+    # 中1日が確定した人は少なくとも4回必要。上限不足・3連続は回数を増やしても解消しない。
+    if st.get('overtimeExact') is not None or overtime_profile(p, st)['cap'] < 4:
+        return False
+    gaps = fixed_overtime_gaps(p, st['id'])
+    return bool(gaps) and all(len(days) == 2 for days in gaps)
 
 
 def dispatch(payload, *, _deadline=None):
@@ -104,6 +112,7 @@ def dispatch(payload, *, _deadline=None):
         deadline = min(_deadline or float('inf'), started + seconds)
         rule['_workers'] = SEARCH_WORKERS if _deadline is None else 4
         eligible = [st for st in p['staff'] if st['type'] != 'part' and st['canOvertime']]
+        minimum_four = [st['id'] for st in eligible if needs_four_overtimes(p, st)]
         planned = (resume or {}).get('plannedOvertime')
         if planned is None:
             rule.pop('resume', None)
@@ -112,13 +121,17 @@ def dispatch(payload, *, _deadline=None):
         if planned is None:
             baseline = initial
             if baseline is None and any(st.get('overtimeExact') is None for st in eligible):
-                # 間隔条件を入れる前の配分を採用する。ここで得た勤務・証明はそのまま公開しない。
+                # 必ず中1日になる人の下限だけ先に反映し、他の人と一緒に配分を決める。
+                # 仮配分の勤務・証明は公開せず、配置時に全員の間隔を検査する。
                 allocation = solve(dict(raw, overtimeGapTiers=False, periodBalance=False), seconds=seconds / 2, seed=seed,
                                    quality_first=True, allow_staffing_shortfall=allow_shortfall,
                                    allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions,
-                                   _deadline=min(deadline, started + seconds / 2), _workers=rule['_workers'])
+                                   _deadline=min(deadline, started + seconds / 2), _workers=rule['_workers'],
+                                   _minimum_four=minimum_four)
                 baseline = allocation.get('assignments')
                 if baseline is None:
+                    if minimum_four and allocation['status'] == 'INFEASIBLE':
+                        allocation['overtimeGapMinimumStaff'] = minimum_four
                     return finish(allocation)
             if baseline is not None and any(e['code'] == 'structure' for e in validate(raw, baseline)):
                 return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表の形式を確認してください。']}
@@ -168,6 +181,8 @@ def dispatch(payload, *, _deadline=None):
             result['diagnosis'] = solve(raw, seconds=diagnostic_seconds, seed=seed, allow_staffing_shortfall=True,
                                         allow_rule_exceptions=allow_exceptions, relax_wishes=True, _deadline=_deadline)
     if planned is not None:
+        if minimum_four and result.get('assignments') and 'allocation' in result:
+            result['allocation']['overtimeGapMinimumStaff'] = minimum_four
         continuation = (result.get('search') or {}).get('resume')
         if continuation is not None:
             continuation['plannedOvertime'] = planned
