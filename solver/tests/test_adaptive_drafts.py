@@ -6,7 +6,7 @@ from unittest.mock import patch
 from ortools.sat.python import cp_model
 from solver.engine import solve, _FirstSolution, _solve_with_stop_rule
 from solver.validator import validate
-from solver.tests.test_engine import fixture
+from solver.sample_roster import fixture
 from solver.tests.test_requested_night_rest import fixture as preference_fixture
 
 

@@ -4,7 +4,9 @@
 
 ## 開発とテスト
 
-リポジトリのルートで実行します。推奨のPythonは3.12。依存関係は `pyproject.toml` と `uv.lock` にあり、全テストにはOR-Toolsに加えてバックグラウンドAPI用の `vercel-workflow` と、画面テスト用のNode.jsが必要です。[依存定義](../pyproject.toml) · [固定した依存バージョン](../uv.lock)
+リポジトリのルートで実行します。テストと性能測定（`python -m solver.benchmark`）は[共通の架空データ](sample_roster.py)を使います。職員データファイルは不要です。入力条件が変わったため、以前の実データ由来の測定値と所要時間を直接比較できません。
+
+推奨のPythonは3.12。依存関係は `pyproject.toml` と `uv.lock` にあり、全テストにはOR-Toolsに加えてバックグラウンドAPI用の `vercel-workflow` と、画面テスト用のNode.jsが必要です。[依存定義](../pyproject.toml) · [固定した依存バージョン](../uv.lock)
 
 ```sh
 uv sync --frozen
