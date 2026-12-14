@@ -1,24 +1,20 @@
-"""実データ由来・厳しい人工条件を同じ手順で計測し、結果を保存する。"""
+"""架空の通常条件と厳しい条件を同じ手順で計測し、結果を保存する。"""
 import json
 from copy import deepcopy
 from pathlib import Path
 from .engine import solve
+from .sample_roster import fixture
 from .validator import validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def cases():
-    base = json.loads((ROOT / 'user_data.json').read_text(encoding='utf-8-sig'))
-    base.update(year=2026, month=2)
-    # 報告書には実名を出さない。
-    for i, st in enumerate(base['staff']):
-        st['id'] = f'staff_{i + 1:02}'
-        st['name'] = f'職員{i + 1:02}'
+    base = fixture()
     for year, month in [(2026, 2), (2026, 3), (2026, 4), (2026, 12), (2028, 2)]:
         p = deepcopy(base); p.update(year=year, month=month)
         yield f'通常条件 {year}/{month:02}', p
-    p = deepcopy(base); p['requests'] = {'staff_01': [1, 2, 3], 'staff_03': [8, 9], 'staff_08': [15, 16]}
+    p = deepcopy(base); p['requests'] = {'staff_01': [1, 2, 3], 'staff_03': [8, 9], 'morning': [15, 16]}
     yield '希望休を複数人に追加', p
     p = deepcopy(base); p['staff'] = p['staff'][1:]
     yield 'フルタイム1人減', p

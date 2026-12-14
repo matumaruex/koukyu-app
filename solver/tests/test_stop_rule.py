@@ -5,7 +5,7 @@ from solver.benchmark import cases
 from solver.engine import solve
 from solver.service import dispatch
 from solver.validator import validate
-from solver.tests.test_engine import fixture
+from solver.sample_roster import fixture
 
 OK = ('OPTIMAL', 'FEASIBLE')
 

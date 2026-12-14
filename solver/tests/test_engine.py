@@ -1,33 +1,23 @@
 """成立例、不成立例、故意の破壊、境界条件で独立検査の有効性を確認する。"""
-import json
 import unittest
 from copy import deepcopy
 from datetime import timedelta
-from pathlib import Path
+from solver.sample_roster import fixture
 from solver.engine import solve
 from solver.input_data import normalize
 from solver.validator import validate
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def fixture(month=2):
-    p = json.loads((ROOT / 'user_data.json').read_text(encoding='utf-8-sig'))
-    p.update(year=2026, month=month)
-    return p
 
 
 class SolverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.raw = fixture()
-        # この旧方式の成立例は15秒付近で最初の解が出るため、環境速度で
-        # 独立検査の全試験を飛ばさないよう、成立確認に30秒を確保する。
+        # 公平性と独立検査の共通の成立例を作る。
         cls.result = solve(cls.raw, seconds=30)
-        assert cls.result['status'] in ('OPTIMAL', 'FEASIBLE'), cls.result
+        assert cls.result['status'] in ('OPTIMAL', 'FEASIBLE'), cls.result['status']
         cls.table = cls.result['assignments']
 
-    def test_real_roster_february_and_fairness(self):
+    def test_synthetic_roster_february_and_fairness(self):
         self.assertEqual(validate(self.raw, self.table), [])
         # 残業と過剰配置を減らすための追加公休は許容する。公休最低日数と
         # 設定された公平差は必須で、旧「追加公休を最小化」の最適値は要求しない。
@@ -116,8 +106,8 @@ class SolverTests(unittest.TestCase):
         p = fixture(); p['requests'] = {'unknown': [1]}; variants.append(p)
         p = fixture(); p['history'] = {p['staff'][0]['id']: ['off']}; variants.append(p)
         p = fixture(); p['staff'][0] = None; variants.append(p)
-        for p in variants:
-            with self.subTest(p=p):
+        for index, p in enumerate(variants):
+            with self.subTest(variant=index):
                 self.assertEqual(solve(p)['status'], 'INVALID_INPUT')
 
     def codes(self, p, table):
@@ -190,7 +180,11 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(validate(p, r['assignments']), [])
 
     def test_fairness_is_never_silently_relaxed(self):
-        p = fixture(); p['staff'][7]['maxDaysPerWeek'] = 3
+        # 2月は月曜始まりの4週間。週3日のパートは最低16公休、
+        # 差1日以内なら他の人も最低15公休。1人に14日分の勤務を固定して矛盾させる。
+        p = fixture()
+        p['staff'][7]['maxDaysPerWeek'] = 3
+        p['locked'] = {'staff_12': {str(d): 'early' for d in range(1, 29, 2)}}
         r = solve(p, seconds=10)
         self.assertEqual(r['status'], 'INFEASIBLE')
         self.assertNotIn('assignments', r)

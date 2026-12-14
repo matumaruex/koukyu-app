@@ -6,7 +6,7 @@ from ortools.sat.python import cp_model
 from solver.service import dispatch
 from solver.validator import validate
 from solver.tests.test_night_fairness import six_staff
-from solver.tests.test_engine import fixture
+from solver.sample_roster import fixture
 from solver.tests.test_overtime_fairness import overtime_fixture
 
 SCREEN = {'qualityFirst': True, 'allowStaffingShortfall': True, 'allowRuleExceptions': True, 'seconds': 10}
