@@ -29,9 +29,12 @@ function compareRanks(x,y){for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]
 // 旧版の固定配分内の証明を候補比較・画面の最少判定に使わない。
 function overtimeMinimumProven(r){
  const f=r?.overtimeFairness;
- if(!f?.minimumSpreadProven)return false;
- return !r.allocation?.fixedOvertimeDistribution||
-  (f.scope==='FIXED_OVERTIME_TOTAL'&&Number.isInteger(f.arithmeticLowerBound)&&f.balance===f.arithmeticLowerBound);
+ if(f?.minimumSpreadProven!==true||f.scope==='FIXED_OVERTIME_BY_STAFF')return false;
+ // 保存表で固定フラグだけが失われても、証明範囲と下限の照合を省略しない。
+ if(!r.allocation?.fixedOvertimeDistribution&&f.scope!=='FIXED_OVERTIME_TOTAL'&&
+    !Object.hasOwn(f,'fixedDistributionMinimumProven')&&!Object.hasOwn(f,'arithmeticLowerBound'))return true;
+ return f.scope==='FIXED_OVERTIME_TOTAL'&&Number.isInteger(f.arithmeticLowerBound)&&
+  f.arithmeticLowerBound>=0&&f.balance===f.arithmeticLowerBound;
 }
 function compare(a,b){const quality=compareRanks(rank(a),rankWithReference(b,a.allocation));if(quality)return quality;
  // 同じ品質なら、既に確認できた最少証明を時間切れの応答で失わない。

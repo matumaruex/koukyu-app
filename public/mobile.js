@@ -215,6 +215,57 @@ function normalProofApplies(meta){
 function hasTable(){return Object.values(schedule().assignments||{}).some(row=>Object.keys(row||{}).length);}
 function workChanged(){return !state.archiveView&&hasTable()&&schedule().workSignature!==workInputSignature();}
 function checkWorkSnapshot(record,period){if(record?.period!==period)throw Error('作業表の期間を確認してください。');return checkBackup({schemaVersion:4,staff:[],preferences:{},schedules:{},savedTables:[record]}).savedTables[0];}
+// 作業表の旧署名は当時の勤務条件を表示するためだけに照合する。
+// 現在の署名・職員の一致判定と、最少証明の適用判定は変更しない。
+function previousWorkKind(current,saved,auto){
+ if(typeof saved!=='string')return null;
+ const base=auto?'auto-rules-6:':'rules-3.104:';
+ const legacy=auto?'auto-rules-3:':'rules-3.31:';
+ const previous=auto?[base,'auto-rules-5:','auto-rules-4:']:
+  [104,103,102,101,100,99,96,95,94,73,72,65,61,59,58,56,50,49,45,44,35].map(n=>'rules-3.'+n+':');
+ const without=(text,key)=>text.replace(',"'+key+'":true','');
+ const gap='overtimeGapTiers',period='periodBalance',trade='periodPreferenceTrade';
+ // 夜勤間隔を含む世代。職員ID付きの同じ方式に限る。
+ const noTrade=without(current,trade),noPeriod=without(current,period);
+ if([noTrade,without(noTrade,period),without(without(noTrade,period),gap),
+     noPeriod,without(current,gap),without(noPeriod,gap)].includes(saved))return 'previous';
+
+ // 夜勤間隔の導入前。新しい条件から順に外し、当時存在した組み合わせだけを照合する。
+ const hasOldPrefix=current.startsWith(base);
+ const prefix=[legacy,...previous].find(p=>saved.startsWith(p));
+ if(hasOldPrefix&&!prefix)return null;
+ const canUsePrevious=!hasOldPrefix||prefix!==legacy;
+ const target=hasOldPrefix?base+saved.slice(prefix.length):saved;
+ function matches(text){
+  const noGap=without(text,gap),noBalance=without(noGap,period);
+  return [text,noGap,noBalance,without(noBalance,trade)].some(v=>
+   v===target||v.split('|staff:')[0]===target);
+ }
+ let text=current;
+ for(const key of ['nightGapSpacing','overtimeSpacing','abDistribution','staffingTargetFirst']){
+  text=without(text,key);
+  if(canUsePrevious&&matches(text))return 'previous';
+ }
+ // 末尾の全体設定だけを外し、同名の職員別設定は残す。
+ for(const field of [',"maxConsecutiveOff":3',',"partWeeklyLimit":false',',"excludeNightFromConsecutive":true']){
+  text=withoutLastSetting(text,field);
+  if(canUsePrevious&&matches(text))return 'previous';
+ }
+ for(const key of ['overtimeDistribution','nightDistribution','restCountBalance']){
+  text=without(text,key);
+  if(canUsePrevious&&matches(text))return 'previous';
+ }
+ text=withoutLastSetting(text,',"overtimeCycleLimit":true');
+ if(!matches(text))return null;
+ // 方式固有の接頭辞で残っている旧入力は、従来と同じ連勤上限で復元する。
+ return !hasOldPrefix||prefix===legacy?'legacy':'previous';
+}
+function withoutLastSetting(signature,field){
+ const boundary=signature.indexOf('|staff:');
+ const end=boundary<0?signature.length:boundary;
+ const suffix=field+'}';
+ return signature.endsWith(suffix,end)?signature.slice(0,end-suffix.length)+'}'+signature.slice(end):signature;
+}
 function ensureWorkSnapshot(){
 if(state.archiveView||state.busy||!hasTable())return;
 const s=schedule(),payload=inputData(),auto=AutoRosterUI.active(),current=payload.signature,
@@ -225,26 +276,14 @@ if(sameStaff&&current.startsWith('rules-3.123:')&&['3.104','3.105','3.118','3.11
  s.workSignature===current.replace('rules-3.123:',`rules-${v}:`)))s.workSignature=current;
 // 3.44までの署名は職員IDを含まない。条件と勤務の職員IDが両方一致する場合だけ移行する。
 if(s.workSignature===withoutIdentity&&sameStaff){s.workSignature=current;if(s.meta)s.meta.signature=current;}
-const changed=workChanged(),oldPrefix=auto?'auto-rules-3:':'rules-3.31:',previousPrefix=auto?'auto-rules-5:':'rules-3.44:',earlierPrefix=auto?'auto-rules-4:':'rules-3.35:',newPrefix=auto?'auto-rules-6:':'rules-3.104:',
-windowInput=current.replace(',"nightGapSpacing":true',''),
-// 3.46：連休の回数の差の項目（restCountBalance）は3.45までの表の署名にないので、除いて比べる。
-abInput=windowInput.replace(',"overtimeSpacing":true',''),
-staffingInput=abInput.replace(',"abDistribution":true',''),
-formerInput=staffingInput.replace(',"staffingTargetFirst":true',''),
-withoutRestCap=formerInput.replace(/,"maxConsecutiveOff":3}(?=\|staff:|$)/,'}'),
-withoutWeeklyLimit=withoutRestCap.replace(/,"partWeeklyLimit":false}(?=\|staff:|$)/,'}'),
-withoutNightConsecutive=withoutWeeklyLimit.replace(/,"excludeNightFromConsecutive":true}(?=\|staff:|$)/,'}'),
-withoutOvertimeDistribution=withoutNightConsecutive.replace(',"overtimeDistribution":true',''),
-withoutDistribution=withoutOvertimeDistribution.replace(',"nightDistribution":true',''),
-base=withoutDistribution.replace(',"restCountBalance":true',''),baseWithoutIdentity=base.split('|staff:')[0],
-plain=base.replace(/,"overtimeCycleLimit":true}(?=\|staff:|$)/,'}'),plainWithoutIdentity=plain.split('|staff:')[0],
-legacy=changed&&!s.workSnapshot&&sameStaff&&[plain,plainWithoutIdentity].some(v=>[v,v.replace(',"overtimeGapTiers":true',''),v.replace(',"periodBalance":true','').replace(',"overtimeGapTiers":true',''),v.replace(',"periodPreferenceTrade":true','').replace(',"periodBalance":true','').replace(',"overtimeGapTiers":true','')].some(sig=>s.workSignature===sig.replace(newPrefix,oldPrefix))),
-previous=changed&&!s.workSnapshot&&sameStaff&&[windowInput,windowInput.split('|staff:')[0],abInput,abInput.split('|staff:')[0],staffingInput,staffingInput.split('|staff:')[0],formerInput,formerInput.split('|staff:')[0],withoutRestCap,withoutRestCap.split('|staff:')[0],withoutWeeklyLimit,withoutWeeklyLimit.split('|staff:')[0],withoutNightConsecutive,withoutNightConsecutive.split('|staff:')[0],withoutOvertimeDistribution,withoutOvertimeDistribution.split('|staff:')[0],withoutDistribution,withoutDistribution.split('|staff:')[0],base,baseWithoutIdentity,plain,plainWithoutIdentity].some(v=>[newPrefix,previousPrefix,earlierPrefix,...(auto?[]:['rules-3.103:','rules-3.102:','rules-3.101:','rules-3.100:','rules-3.99:','rules-3.96:','rules-3.95:','rules-3.94:','rules-3.73:','rules-3.72:','rules-3.65:','rules-3.61:','rules-3.59:','rules-3.58:','rules-3.56:','rules-3.45:','rules-3.49:','rules-3.50:'])].some(prefix=>[v,v.replace(',"overtimeGapTiers":true',''),v.replace(',"periodBalance":true','').replace(',"overtimeGapTiers":true',''),v.replace(',"periodPreferenceTrade":true','').replace(',"periodBalance":true','').replace(',"overtimeGapTiers":true','')].some(sig=>s.workSignature===sig.replace(newPrefix,prefix))));
-const formerTrade=current.replace(',"periodPreferenceTrade":true','');
-const previousGapRules=changed&&!s.workSnapshot&&sameStaff&&[formerTrade,formerTrade.replace(',"periodBalance":true',''),formerTrade.replace(',"periodBalance":true','').replace(',"overtimeGapTiers":true',''),current.replace(',"periodBalance":true',''),current.replace(',"overtimeGapTiers":true',''),current.replace(',"periodBalance":true','').replace(',"overtimeGapTiers":true','')].includes(s.workSignature);
-if(changed&&!legacy&&!previous&&!previousGapRules)return;
+let kind;
+if(workChanged()){
+ if(s.workSnapshot||!sameStaff)return;
+ kind=previousWorkKind(current,s.workSignature,auto);
+ if(!kind)return;
+}
 const old=s.workSnapshot,record=auto?AutoRosterUI.capture('作業中の公休表','work-'+key()):RosterStorage.capture(data,key(),'作業中の公休表','work-'+key());
-if(legacy)record.staff=RosterStorage.snapshotStaff(data.staff,true).map(st=>({...st,monthlyDaysOff:record.staff.find(v=>v.id===st.id).monthlyDaysOff}));
+if(kind==='legacy')record.staff=RosterStorage.snapshotStaff(data.staff,true).map(st=>({...st,monthlyDaysOff:record.staff.find(v=>v.id===st.id).monthlyDaysOff}));
 record.createdAt=old?.createdAt||record.createdAt;s.workSnapshot=record;
 }
 function withWorkingTable(fn){return workChanged()&&schedule().workSnapshot?withSavedTable(schedule().workSnapshot,fn):fn();}
