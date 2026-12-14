@@ -180,7 +180,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_limits=None):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -298,7 +298,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     holiday_plan = _holiday_plan.bind(model, p) if _holiday_plan is not None else None
     n = p['days']
     x = {}
-    limits = _repair_limits or Counter()
+    limits, changed_boundary = _repair_policy or (Counter(), set())
     assumptions = {}
     groups = {}
 
@@ -494,6 +494,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 long_window = sum(working(sid,t) for t in range(d-maximum,d+1))
                 over = model.new_bool_var('')
                 model.add(long_window <= maximum).only_enforce_if(over.Not())
+                # 前期を含む窓での超過に、今期内の例外枠を転用させない。
+                if d < maximum and (sid, 'consecutive', 0) in changed_boundary:
+                    required(over == 0, sid+'_boundary_run', label+'の前期実績変更後の連勤上限')
                 repair_over.append(over)
                 if st['allowConsecutivePlus1']:
                     start = model.new_bool_var('')
@@ -567,6 +570,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 pair = model.new_bool_var(f'{sid}_rest_pair_{d}')
                 model.add(pair >= previous + x[sid, d, 'off'] - 1)
                 rest_forbidden.append(pair)
+                if (sid, 'no_consecutive_rest', d + 1) in changed_boundary:
+                    required(pair == 0, sid+'_boundary_no_consecutive_rest', label+'の前期実績変更後の「連休なし」')
         for end in streak_ends(p, sid):
             bits = [value(sid, day - 1, 'off') for day in range(end - 3, end + 1)]
             over = model.new_bool_var(f'{sid}_rest_streak_{end}')
@@ -574,6 +579,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             for bit in bits:
                 model.add(over <= bit)
             rest_streaks.append(over)
+            if (sid, 'rest_streak', end) in changed_boundary:
+                required(over == 0, sid+'_boundary_rest_streak', label+'の前期実績変更後の「3連休まで」')
         if st['avoidIsolatedWork']:
             for d in range(-1, n - 1):
                 if d <= 0 and sid not in p['historyProvided']:
@@ -586,6 +593,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 model.add(single <= worked)
                 model.add(single <= x[sid, d + 1, 'off'])
                 isolated.append(single)
+                if (sid, 'isolated_work', d + 1) in changed_boundary:
+                    required(single == 0, sid+'_boundary_isolated_work', label+'の前期実績変更後の「単独出勤を避ける」')
         if _repair_reference is not None:
             for code, terms, name in [('no_consecutive_rest', rest_forbidden[rest_start:], '連休なし'),
                                       ('rest_streak', rest_streaks[streak_start:], '3連休まで'),
@@ -805,7 +814,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if _repair_reference is not None:
         # 通常の配置評価・仕上げを通さず、変更数の評価と独立検査で返す。
         from .adjustment import finish_model
-        return finish_model(model, p, x, raw, _repair_reference, requested_seconds, seed, _deadline, limits, assumptions)
+        return finish_model(model, p, x, raw, _repair_reference, requested_seconds, seed, _deadline, limits, assumptions, changed_boundary)
     if relax_wishes:
         if _deadline is not None:
             seconds = max(.000001, min(seconds, _deadline - time.monotonic() - .15))
