@@ -1,7 +1,6 @@
 'use strict';
 // 入力条件・作業中の結果・明示的に保存した表の寿命を分ける。
 const RosterStorage=(()=>{
-  const HolidayPolicy=typeof AutoHolidayPolicy!=='undefined'?AutoHolidayPolicy:require('./auto-holiday-policy.js');
   const copy=value=>JSON.parse(JSON.stringify(value));
   const hasTable=s=>Object.values(s.assignments||{}).some(row=>Object.keys(row||{}).length);
   function periodParts(period){
@@ -29,52 +28,55 @@ const RosterStorage=(()=>{
   function prepare(raw,validate){
     const data=validate(copy(raw));
     if(raw.schemaVersion!==undefined&&raw.schemaVersion!==4)throw Error('このバックアップの形式には対応していません。');
-    if(raw.schemaVersion===4){
-      if(!Array.isArray(raw.savedTables))throw Error('保存した表の一覧を確認してください。');
-      const ids=new Set();
-      // 終了したおまかせの保存表は引き継がず、通常の保存表だけを残す。
-      data.savedTables=raw.savedTables.filter(record=>record?.creationMode!=='auto').map(record=>{
-        if(!record||typeof record.id!=='string'||!record.id||ids.has(record.id)||typeof record.name!=='string'||!record.name.trim()||record.name.length>80||typeof record.createdAt!=='string'||Number.isNaN(Date.parse(record.createdAt)))throw Error('保存した表の情報を確認してください。');
-        ids.add(record.id);periodParts(record.period);
-        if(record.creationMode!==undefined&&!['normal','auto'].includes(record.creationMode))throw Error('保存した表の作成方式を確認してください。');
-        if(record.creationMode==='auto'){
-          HolidayPolicy.check(record.autoHolidayPolicy,record.staff);
-          const quotas=record.schedule?.selectedQuota;if(!quotas||typeof quotas!=='object'||Array.isArray(quotas)||Object.entries(quotas).some(([sid,q])=>!record.staff.some(st=>st.id===sid&&st.monthlyDaysOff===q)||!Number.isInteger(q)||q<0||q>31))throw Error('保存した表の採用公休日数を確認してください。');
-          if(record.normalMinimums!==undefined&&(!record.normalMinimums||typeof record.normalMinimums!=='object'||Array.isArray(record.normalMinimums)||Object.values(record.normalMinimums).some(q=>!Number.isInteger(q)||q<0||q>31)))throw Error('保存した表の通常公休日数を確認してください。');
-        }
-        const checked=validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
-        if(!hasTable(checked.schedules[record.period]))throw Error('保存した表の勤務を確認してください。');
-        return {...copy(record),staff:snapshotStaff(checked.staff,true),preferences:checked.preferences,schedule:checked.schedules[record.period]};
-      });
-    }else{
-      data.savedTables=[];
-      // 移行前に参照していた前期7日間だけを確定し、手入力は常に優先する。
-      for(const [period,s] of Object.entries(data.schedules)){
-        const [y,m]=periodParts(period),previousDate=new Date(Date.UTC(y,m-2,1));
-        const previousKey=previousDate.getUTCFullYear()+'-'+String(previousDate.getUTCMonth()+1).padStart(2,'0');
-        const previous=data.schedules[previousKey],n=new Date(Date.UTC(previousDate.getUTCFullYear(),previousDate.getUTCMonth()+1,0)).getUTCDate();
-        for(const st of data.staff){
-          if(s.history?.[st.id]!==undefined||s.excludedStaff?.includes(st.id)||previous?.excludedStaff?.includes(st.id))continue;
-          const row=previous?.assignments?.[st.id],history=Array.from({length:7},(_,i)=>row?.[n-6+i]);
-          if(history.every(v=>['early','late','night','nightOff','off','overtime','part'].includes(v))){s.history??={};s.history[st.id]=history;}
-        }
-      }
-      for(const [period,s] of Object.entries(data.schedules)){
-        if(hasTable(s))data.savedTables.push(capture(data,period,period+'（移行した表）','legacy-'+period+'-current',undefined,true));
-        if(s.previous&&hasTable(s.previous)){
-          const record=capture(data,period,period+'（移行したひとつ前の表）','legacy-'+period+'-previous',undefined,true);
-          record.schedule={...record.schedule,...copy(s.previous)};delete record.schedule.previous;
-          data.savedTables.push(record);
-        }
-      }
-      for(const record of data.savedTables){
-        const checked=validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
-        // 旧形式の「ひとつ前の表」にも検査済みの日付を引き継ぐ。
-        record.schedule=checked.schedules[record.period];
-      }
-    }
+    if(raw.schemaVersion===4)data.savedTables=readSavedTables(raw,validate);
+    else migrateLegacyTables(data,validate);
     for(const s of Object.values(data.schedules))clearResult(s);
     data.schemaVersion=4;return data;
+  }
+  // 形式4と、形式5の入力部分。保存当時の職員と勤務条件を表ごとに検査する。
+  function readSavedTables(raw,validate){
+    if(!Array.isArray(raw.savedTables))throw Error('保存した表の一覧を確認してください。');
+    const ids=new Set();
+    // 終了したおまかせの保存表は引き継がず、通常の保存表だけを残す。
+    return raw.savedTables.filter(record=>record?.creationMode!=='auto').map(record=>{
+      if(!record||typeof record.id!=='string'||!record.id||ids.has(record.id)||typeof record.name!=='string'||!record.name.trim()||record.name.length>80||typeof record.createdAt!=='string'||Number.isNaN(Date.parse(record.createdAt)))throw Error('保存した表の情報を確認してください。');
+      ids.add(record.id);periodParts(record.period);
+      if(record.creationMode!==undefined&&record.creationMode!=='normal')throw Error('保存した表の作成方式を確認してください。');
+      const checked=validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
+      if(!hasTable(checked.schedules[record.period]))throw Error('保存した表の勤務を確認してください。');
+      return {...copy(record),staff:snapshotStaff(checked.staff,true),preferences:checked.preferences,schedule:checked.schedules[record.period]};
+    });
+  }
+  function previousPeriod(period){
+    const [y,m]=periodParts(period),date=new Date(Date.UTC(y,m-2,1));
+    const previousKey=date.getUTCFullYear()+'-'+String(date.getUTCMonth()+1).padStart(2,'0');
+    return {previousKey,n:new Date(Date.UTC(y,m-1,0)).getUTCDate()};
+  }
+  // 形式番号のない旧入力。全期間の勤務を参照し終えるまで clearResult しない。
+  function migrateLegacyTables(data,validate){
+    data.savedTables=[];
+    // 移行前に参照していた前期7日間だけを確定し、手入力は常に優先する。
+    for(const [period,s] of Object.entries(data.schedules)){
+      const {previousKey,n}=previousPeriod(period),previous=data.schedules[previousKey];
+      for(const st of data.staff){
+        if(s.history?.[st.id]!==undefined||s.excludedStaff?.includes(st.id)||previous?.excludedStaff?.includes(st.id))continue;
+        const row=previous?.assignments?.[st.id],history=Array.from({length:7},(_,i)=>row?.[n-6+i]);
+        if(history.every(v=>['early','late','night','nightOff','off','overtime','part'].includes(v))){s.history??={};s.history[st.id]=history;}
+      }
+    }
+    for(const [period,s] of Object.entries(data.schedules)){
+      if(hasTable(s))data.savedTables.push(capture(data,period,period+'（移行した表）','legacy-'+period+'-current',undefined,true));
+      if(s.previous&&hasTable(s.previous)){
+        const record=capture(data,period,period+'（移行したひとつ前の表）','legacy-'+period+'-previous',undefined,true);
+        record.schedule={...record.schedule,...copy(s.previous)};delete record.schedule.previous;
+        data.savedTables.push(record);
+      }
+    }
+    for(const record of data.savedTables){
+      const checked=validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
+      // 旧形式の「ひとつ前の表」にも検査済みの日付を引き継ぐ。
+      record.schedule=checked.schedules[record.period];
+    }
   }
   // 端末の入力は従来どおり版4。作業表付きファイルだけ版5にして旧画面での部分読込を防ぐ。
   function backup(data,work){
@@ -129,10 +131,9 @@ const RosterStorage=(()=>{
   }
   // 手入力済みの人を上書きせず、指定した保存表から不足する前期履歴だけを取り込む。
   function takeHistory(record,period,staff,manual,shiftNames){
-    const [y,m]=periodParts(period),date=new Date(Date.UTC(y,m-2,1));
-    const previousKey=date.getUTCFullYear()+'-'+String(date.getUTCMonth()+1).padStart(2,'0');
+    const {previousKey,n}=previousPeriod(period);
     if(record.period!==previousKey)throw Error('直前の期間の表を選んでください。');
-    const n=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate(),out=copy(manual||{});let added=0;
+    const out=copy(manual||{});let added=0;
     for(const st of staff){
       if(out[st.id]!==undefined||record.schedule.excludedStaff?.includes(st.id))continue;
       const row=record.schedule.assignments[st.id],values=Array.from({length:7},(_,i)=>row?.[n-6+i]);

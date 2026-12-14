@@ -17,6 +17,11 @@ assert(text.includes('残業（通し勤務ができる人）：3〜6回 ／ 差
 assert(text.includes('避けられないかは、まだ確認できていません'));
 h.eval("schedule().meta={status:'FEASIBLE',optimizationPolicy:OPTIMIZATION_POLICY,overtimeFairness:{total:13,spread:3,minimumSpreadProven:true}};");
 assert(h.eval('allocationSummary()').text.includes('上位条件と残業合計を維持する範囲で、この回数差が最少'));
+// 旧データの固定フラグが欠けても、配分内だけの証明を全体へ広げない。
+h.eval("schedule().meta.overtimeFairness.scope='FIXED_OVERTIME_BY_STAFF'");
+assert(h.eval('allocationSummary()').text.includes('まだ確認できていません'));
+assert.equal(flow.compare(h.get('schedule().meta'),{status:'FEASIBLE'}),0);
+h.eval("delete schedule().meta.overtimeFairness.scope");
 for(const policy of ['quality-first-2','quality-first-4']){
  h.eval('schedule().meta.optimizationPolicy='+JSON.stringify(policy));
  assert(h.eval('allocationSummary()').text.includes('まだ確認できていません'));

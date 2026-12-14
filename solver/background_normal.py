@@ -55,13 +55,19 @@ def rank(r, reference=None, severe_reference=None):
 def overtime_minimum_proven(r):
     # 旧版の固定配分内の証明を、同点候補の優劣に使わない。
     fair = r.get('overtimeFairness') or {}
-    if not fair.get('minimumSpreadProven'):
+    if fair.get('minimumSpreadProven') is not True:
         return False
-    if not (r.get('allocation') or {}).get('fixedOvertimeDistribution'):
+    scope = fair.get('scope')
+    allocation = r.get('allocation') or {}
+    if scope == 'FIXED_OVERTIME_BY_STAFF':
+        return False
+    # 保存表で固定フラグだけが失われても、証明範囲と下限の照合を省略しない。
+    if (not allocation.get('fixedOvertimeDistribution') and scope != 'FIXED_OVERTIME_TOTAL'
+            and 'fixedDistributionMinimumProven' not in fair and 'arithmeticLowerBound' not in fair):
         return True
-    return (fair.get('scope') == 'FIXED_OVERTIME_TOTAL'
-            and type(fair.get('arithmeticLowerBound')) is int
-            and fair.get('balance') == fair['arithmeticLowerBound'])
+    balance, lower = fair.get('balance'), fair.get('arithmeticLowerBound')
+    return (scope == 'FIXED_OVERTIME_TOTAL' and type(balance) is int
+            and type(lower) is int and balance == lower >= 0)
 
 
 def proof(r):
