@@ -16,6 +16,88 @@ def fixture():
         off=[d for d in range(1,n+1) if shift(d)=='off'];p['requests'][sid]=off[-2:]
     assert not validate(p,rows),validate(p,rows)
     return p,rows
+
+
+def boundary_request(work, previous, current, **rules):
+    raw, rows = fixture()
+    raw.pop('maxConsecutiveOff')
+    raw['staff'].append(dict(id='part', type='part', monthlyDaysOff=30-len(work), fixedDaysOff=True,
+                             nightShiftType='none', startTime='10:00', endTime='14:00', **rules))
+    rows['part'] = {str(d): 'part' if d in work else 'off' for d in range(1, 31)}
+    old = deepcopy(raw)
+    for p, tail in [(old, previous), (raw, current)]:
+        if tail:
+            p['history']['part'] = ['off'] * (7 - len(tail)) + tail
+    return dict(action='adjust', input=raw, previousInput=old, baseAssignments=rows,
+                adjustments={'s03': {'1': 'late'}}, seconds=5)
+
+
+class BoundaryAdjustmentTests(unittest.TestCase):
+    def test_changed_carry_cannot_turn_two_days_into_three(self):
+        req = boundary_request([1], ['part'], ['part', 'part'], maxConsecutive=1)
+        for key, actual in [('previousInput', 2), ('input', 3)]:
+            errors = validate(req[key], req['baseAssignments'])
+            self.assertEqual([(e['code'], e['actual']) for e in errors], [('consecutive', actual)])
+        result = dispatch(req)
+        self.assertEqual(result['status'], 'OPTIMAL')
+        self.assertEqual(result['assignments']['part']['1'], 'off')
+        self.assertEqual(result['retainedExceptions'], [])
+        self.assertEqual(result['changeCount'], 4)  # 日勤の交換2マス＋パートの移動2マス
+        req['input']['locked'] = {'part': {'1': 'part'}}
+        self.assertEqual(dispatch(req)['status'], 'INFEASIBLE')
+
+    def test_internal_exception_cannot_be_spent_at_boundary(self):
+        req = boundary_request([1, 8, 9], ['part'], ['part', 'part'], maxConsecutive=1)
+        req['input']['locked'] = {'part': {'8': 'part', '9': 'part'}}
+        result = dispatch(req)
+        self.assertEqual(result['status'], 'OPTIMAL')
+        self.assertEqual(result['assignments']['part']['1'], 'off')
+        self.assertEqual([(e['day'], e['actual']) for e in result['retainedExceptions']], [(9, 2)])
+        req['input']['locked'] = {'part': {'1': 'part'}}
+        self.assertEqual(dispatch(req)['status'], 'INFEASIBLE')
+        # 更に前の勤務だけを直しても、直前の連勤数が同じなら元の例外を使える。
+        req['input']['history']['part'][-3:] = ['part', 'off', 'part']
+        self.assertEqual(dispatch(req)['assignments']['part'], req['baseAssignments']['part'])
+
+    def test_changed_carry_removes_only_the_boundary_extension(self):
+        # 前期末1日＋今期2日で＋1に達していた。前期を消しても今期内の＋1は2回残る。
+        from solver.adjustment import repair_policy
+        req = boundary_request([1, 2, 8, 9, 10, 15, 16, 17], ['part'], [],
+                               maxConsecutive=2, allowConsecutivePlus1=True)
+        limits, _ = repair_policy(req['previousInput'], req['input'], req['baseAssignments'])
+        self.assertEqual(limits['part', 'consecutive_plus_one'], 1)
+        self.assertEqual(dispatch(req)['assignments']['part'], req['baseAssignments']['part'])
+        # 前期末を2日に延ばしても、今期内の例外枠に前期を含む分は入れない。
+        req['input']['history']['part'] = ['off'] * 5 + ['part'] * 2
+        limits, _ = repair_policy(req['previousInput'], req['input'], req['baseAssignments'])
+        self.assertEqual(limits['part', 'consecutive_plus_one'], 1)
+        result = dispatch(req)
+        self.assertEqual(result['status'], 'OPTIMAL')
+        self.assertLessEqual(sum(e['count'] for e in result['retainedExceptions']), 1)
+
+    def test_rest_and_isolated_work_recheck_only_changed_days(self):
+        from solver.adjustment import repair_policy
+        for code, work, old, new, rules, expected in [
+                ('no_consecutive_rest', [3, 30], [], ['off'], dict(noConsecutiveRest=True), 26),
+                ('rest_streak', [5, 30], ['part', 'off'], ['part', 'off', 'off'], {}, 23),
+                ('isolated_work', [1, 5], [], ['off'], dict(avoidIsolatedWork=True), 1),
+                ('isolated_work', [5], ['part', 'part'], ['off', 'part'], dict(avoidIsolatedWork=True), 1)]:
+            with self.subTest(code=code, work=work):
+                req = boundary_request(work, old, new, **rules)
+                if code == 'rest_streak':
+                    for key in ('input', 'previousInput'):
+                        req[key]['maxConsecutiveOff'] = 3
+                limits, _ = repair_policy(req['previousInput'], req['input'], req['baseAssignments'])
+                self.assertEqual(limits['part', code], expected)
+                result = dispatch(req)
+                self.assertEqual(result['status'], 'OPTIMAL')
+                row = result['assignments']['part']
+                if code == 'rest_streak':
+                    self.assertIn('part', [row['1'], row['2']])
+                else:
+                    self.assertEqual(row['1'], 'off' if 1 in work else 'part')
+
+
 class AdjustmentTests(unittest.TestCase):
     def test_local_and_public_http_handlers_return_the_same_candidate(self):
         import io

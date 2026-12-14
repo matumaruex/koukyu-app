@@ -22,6 +22,17 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  assert.deepEqual(reopen(h).get('schedule().adjustments'),{a:{'1':'late'}});assert.equal(reopen(h).get('schedule().assignments.a[1]'),'late');
  h.ctx.saveTableDialog();await h.click('保存する');const exported=JSON.parse(h.values.get('koukyu_v4_data'));assert.deepEqual(exported.savedTables.at(-1).schedule.adjustments,{a:{'1':'late'}});assert(!exported.savedTables.at(-1).schedule.adjustmentDraft);
  h.ctx.storeAdjustment('b',2,'off');assert.equal(h.get('adjustmentDraft().a[1]'),'late');assert.equal(h.get('inputData().p.adjustments.s0[1]'),'late');assert(!h.get('inputData().p.adjustments.s1??null'));
+ // 元の前期実績と変更後の実績を別々に送り、残った例外は上限・実際の長さまで示す。
+ const boundary=setup({response:async p=>({...response(p),adjustmentPolicy:'minimum-changes-2',
+  retainedExceptions:[{staff:'s0',code:'consecutive',day:9,actual:4,limit:3}]})});
+ boundary.eval("schedule().history.a[6]='early'");
+ await boundary.ctx.resumeRosterEditing();boundary.ctx.openAdjustment();
+ assert(boundary.nodes['dialog-body'].text.includes('前期の実績を直した場合'));
+ boundary.ctx.storeAdjustment('a',1,'late');await boundary.ctx.runAdjustment();
+ const sent=boundary.calls.at(-1);
+ assert.equal(sent.previousInput.history.s0.at(-1),'off');
+ assert.equal(sent.input.history.s0.at(-1),'early');
+ assert(boundary.nodes['dialog-body'].text.includes('4連勤目（上限3日）'));
  // 調整前後で未達件数が同じでも、候補の職員・日付を表示し、旧表の最少証明は引き継がない。
  const prefs={rule:'night-request-gap-1',requestedCount:1,metCount:0,unmet:[{staff:'s0',day:7}]};
  const warn='夜勤後にできなかった希望休',name='架空A：10月22日';

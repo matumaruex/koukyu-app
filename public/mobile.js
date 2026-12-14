@@ -1448,7 +1448,7 @@ function adjustmentIdentity(){return key()+'|'+inputData().signature+'|'+JSON.st
 function openAdjustment(message='',conflictReport=null){
  if(state.busy||state.archiveView||!hasTable()||workChanged())return;
  const d=modal('指定して調整'),s=schedule(),value=adjustmentDraft();d.classList.add('adjustment-dialog');
- d.append(el('p','本来の希望はそのまま。指定を守り、ほかの変更をできるだけ少なくします。候補を見てから採用できます。','muted'),el('p','変更した条件は必ず守ります。以前と同じルールの例外は、比較できた元の表の件数まで引き継ぎます。残業間隔の設定がある表は、各人の残業回数も保ちます。画面を開いたままお待ちください。','small'));
+ d.append(el('p','本来の希望はそのまま。指定を守り、ほかの変更をできるだけ少なくします。候補を見てから採用できます。','muted'),el('p','変更した条件は必ず守ります。同じルールの例外は、比較できた元の表の件数まで引き継ぎます。前期の実績を直した場合、影響を受ける連勤・連休・単独出勤の例外は引き継ぎません。残業間隔の設定がある表は、各人の残業回数も保ちます。画面を開いたままお待ちください。','small'));
  if(message){const alert=el('p',message,'danger');alert.setAttribute('role','alert');d.append(alert);}
  if(conflictReport){
   d.append(el('p',conflictReport.lead));
@@ -1507,7 +1507,7 @@ function showAdjustmentCandidate(c){
  const specified=r.differences.filter(e=>e.specified).length;
  d.append(el('p','指定した変更 '+specified+'マス ＋ それに伴う変更 '+(r.changeCount-specified)+'マス（合計'+r.changeCount+'マス）'),el('p',r.minimumChangesProven?'今回の条件で、変更マス数が最少であることを確認しました。':'条件を満たす候補です。変更マス数が最少かは未確認です。','muted'),el('p','変更数を優先した候補です。通常の「さらに改善する」とは評価の順序が異なります。','small'));
  const night=nightPreferencePanel(r);if(night.children.length)d.append(night);
- if(r.retainedExceptions?.length)d.append(banner('元の表から許容した例外：'+errorsText(r.retainedExceptions,c.payload.map)));
+ if(r.retainedExceptions?.length)d.append(banner('元の表から許容した例外：'+r.retainedExceptions.map(e=>exceptionText(e,c.payload.map)).join('／')));
  const boundary=historyVerificationPanel(r);
  if(boundary)d.append(boundary);
  else if(!r.boundaryComplete)d.append(banner('前期の確認が未完了です。未入力部分の仮定を含む下書きです。'));

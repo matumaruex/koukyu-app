@@ -7,11 +7,13 @@ from ortools.sat.python import cp_model
 from .input_data import normalize, SHIFTS
 from .validator import validate, is_rule_exception
 from .allocation import metrics
+from .isolated_work import WORK_SHIFTS
+from .rest_streak import LIMIT as REST_LIMIT
 from .night_distribution import report as night_report
 from .night_preferences import report as preference_report
 from .ab_distribution import penalty as ab_penalty
 
-POLICY = 'minimum-changes-1'
+POLICY = 'minimum-changes-2'
 
 
 def balance(p, rows, preferences=None):
@@ -39,27 +41,85 @@ RULE_FIELDS = {
 }
 
 
-def exception_counts(p, errors):
+def counts_as_work(st, shift):
+    return shift in WORK_SHIFTS and not (shift == 'night' and st['excludeNightFromConsecutive'])
+
+
+def boundary_state(p, st):
+    """前期のうち、各判定に効く部分だけ。日付は連休の末日、単独出勤の中心日。"""
+    sid = st['id']
+    history = p['history'][sid]
+    actual = sid in p['historyProvided']
+    carry = 0
+    for shift in reversed(history):
+        if not counts_as_work(st, shift):
+            break
+        carry += 1
+    off = actual and history[-1] == 'off'
+    state = {(sid, 'consecutive', 0): carry,
+             (sid, 'no_consecutive_rest', 1): off,
+             (sid, 'isolated_work', 0): actual and history[-2] == 'off' and history[-1] in WORK_SHIFTS,
+             (sid, 'isolated_work', 1): off}
+    for end in range(1, REST_LIMIT + 1):
+        state[sid, 'rest_streak', end] = actual and all(
+            shift == 'off' for shift in history[-(REST_LIMIT + 1 - end):])
+    return state
+
+
+def affected_count(error, changed):
+    """検査結果にまとめられた複数日のうち、前期の変更が効く件数。"""
+    sid, code = error.get('staff'), error['code']
+    if code == 'consecutive':
+        return int((sid, code, 0) in changed and error['actual'] > error['day'])
+    if code == 'isolated_work':
+        return int((sid, code, error['workDay']) in changed)
+    if code in ('no_consecutive_rest', 'rest_streak'):
+        return sum((sid, code, day) in changed
+                   for day in range(error['end'] - error['count'] + 1, error['end'] + 1))
+    return 0
+
+
+def exception_counts(p, errors, changed=()):
     counts = Counter()
     for error in errors:
         if is_rule_exception(p, error):
-            counts[error.get('staff'), error['code']] += error.get('count', 1)
+            counts[error.get('staff'), error['code']] += error.get('count', 1) - affected_count(error, changed)
     return counts
 
 
-def existing_limits(previous, raw, before):
+def transferable_counts(p, errors, before, changed):
+    counts = exception_counts(p, errors, changed)
+    for st in p['staff']:
+        sid = st['id']
+        if (sid, 'consecutive', 0) not in changed or not counts[sid, 'consecutive_plus_one']:
+            continue
+        # ＋1は今期中に上限＋1日に達した回数を月単位で集計する。前期をまたぐ分だけ外す。
+        carry = boundary_state(p, st)[sid, 'consecutive', 0]
+        day = (st['maxConsecutive'] or 3) + 1 - carry
+        if carry and day > 0 and all(counts_as_work(st, before[sid][str(d)]) for d in range(1, day + 1)):
+            counts[sid, 'consecutive_plus_one'] -= 1
+    return counts
+
+
+def repair_policy(previous, raw, before):
     if not isinstance(previous, dict):
-        return Counter()
+        return Counter(), set()
     try:
         old = normalize(previous)
     except (ValueError, TypeError, KeyError):
-        return Counter()
+        return Counter(), set()
     new = normalize(raw)
     old_staff = {st['id']: st for st in old['staff']}
     new_staff = {st['id']: st for st in new['staff']}
     if old_staff.keys() != new_staff.keys() or old['start'] != new['start']:
-        return Counter()
-    available = exception_counts(old, validate(previous, before)) & exception_counts(new, validate(raw, before))
+        return Counter(), set()
+    changed = set()
+    for sid in new_staff:
+        prior = boundary_state(old, old_staff[sid])
+        current = boundary_state(new, new_staff[sid])
+        changed.update(key for key in prior if prior[key] != current[key])
+    available = (transferable_counts(old, validate(previous, before), before, changed)
+                 & transferable_counts(new, validate(raw, before), before, changed))
     for sid, code in list(available):
         shared = code in ('rest_balance', 'night_remainder')
         fields = RULE_FIELDS[code]
@@ -69,7 +129,7 @@ def existing_limits(previous, raw, before):
               or code == 'rest_balance' and (old['restCountBalance'] != new['restCountBalance']
                                               or old['fairnessExcludedStaff'] != new['fairnessExcludedStaff'])):
             del available[sid, code]
-    return available
+    return available, changed
 
 
 def adjust(payload, *, _deadline=None):
@@ -110,11 +170,11 @@ def adjust(payload, *, _deadline=None):
                 st['id']: st['overtimeExact'] if st.get('overtimeExact') is not None else
                 list(before[st['id']].values()).count('overtime')
                 for st in p['staff'] if st['type'] != 'part' and st['canOvertime']}
-        limits = existing_limits(payload.get('previousInput'), raw, before)
+        policy = repair_policy(payload.get('previousInput'), raw, before)
         deadline = min(_deadline or float('inf'), started + seconds)
         from .engine import solve
         result = solve(raw, seconds=max(.000001, deadline - time.monotonic()), seed=seed,
-                       optimize=False, _deadline=deadline, _repair_reference=before, _repair_limits=limits)
+                       optimize=False, _deadline=deadline, _repair_reference=before, _repair_policy=policy)
         result['seconds'] = round(time.monotonic() - started, 3)
         result['adjustmentPolicy'] = POLICY
         result['preservedOvertimeCounts'] = bool(p['overtimeGapTiers'])
@@ -123,7 +183,7 @@ def adjust(payload, *, _deadline=None):
         return {'status': 'INVALID_INPUT', 'errors': [str(exc)]}
 
 
-def finish_model(model, p, x, raw, before, seconds, seed, deadline, limits, labels):
+def finish_model(model, p, x, raw, before, seconds, seed, deadline, limits, labels, changed):
     change_count = sum(1 - x[sid, int(day) - 1, shift]
                        for sid, row in before.items() for day, shift in row.items())
     model.minimize(change_count)
@@ -152,7 +212,9 @@ def finish_model(model, p, x, raw, before, seconds, seed, deadline, limits, labe
     rows = {st['id']: {str(d + 1): next(k for k in SHIFTS if solver.value(x[st['id'], d, k]))
                        for d in range(p['days'])} for st in p['staff']}
     errors = validate(raw, rows)
-    if (any(not is_rule_exception(p, e) for e in errors) or exception_counts(p, errors) - limits):
+    if (any(not is_rule_exception(p, e) for e in errors)
+            or any(affected_count(e, changed) for e in errors)
+            or exception_counts(p, errors) - limits):
         return {'status': 'VALIDATION_FAILED', 'validationErrors': errors}
     differences = [{'staff': sid, 'day': int(day), 'before': shift, 'after': rows[sid][day],
                     'specified': int(day) in p['adjustments'].get(sid, {})}
