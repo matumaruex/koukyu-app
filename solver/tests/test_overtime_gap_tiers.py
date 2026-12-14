@@ -45,6 +45,82 @@ class OvertimeGapTests(unittest.TestCase):
                     self.assertEqual(r.get('assignments'), rows, r.get('errors'))
                     self.assertEqual(r['allocation']['fourOvertimePairs'], int(len(dates) == 4))
 
+    def test_plan_together_instead_of_adding_two_shifts(self):
+        # 夜勤明けと夜勤に加えて、対象日ごとに通し1人が必要。6回を3人で分ける。
+        raw, _ = overtime_fixture()
+        dates = (1, 3, 7, 11, 15, 19)
+        raw.update(overtimeGapTiers=True, overtimeSpacing=True, staffingTargetFirst=True,
+                   shiftRequests={'s0': {'1': 'overtime', '3': 'overtime'}},
+                   dailyRequiredStaff={str(d): [2, 1, 2] for d in dates})
+        for sid in ('s0', 's1', 's2'):
+            for day in range(1, 32):
+                if day not in dates:
+                    raw['locked'][sid][str(day)] = 'off'
+        req = dict(input=raw, seconds=6, qualityFirst=True, allowStaffingShortfall=True,
+                   allowRuleExceptions=True)
+        r = dispatch(req)
+        self.assertEqual(validate(raw, r['assignments']), [])
+        self.assertEqual(r['allocation']['overtimeGapMinimumStaff'], ['s0'])
+        self.assertEqual(r['allocation']['overtimeByStaff'], dict(s0=4, s1=1, s2=1))
+        self.assertEqual(r['allocation']['overtimeTotal'], 6)
+        self.assertFalse(r['overtimeFairness']['minimumSpreadProven'])
+        self.assertEqual(r['overtimeFairness']['scope'], 'FIXED_OVERTIME_BY_STAFF')
+        # 他の職員の確定数（0回を含む）は維持する。
+        raw['staff'][1]['overtimeExact'] = 0
+        raw['staff'][2]['overtimeExact'] = 2
+        r = dispatch(req)
+        self.assertEqual(validate(raw, r['assignments']), [])
+        self.assertEqual(r['allocation']['overtimeByStaff'], dict(s0=4, s1=0, s2=2))
+
+    def test_forced_gap_sources_and_period_boundary(self):
+        for field in ('shiftRequests', 'locked', 'adjustments', 'history'):
+            with self.subTest(field=field):
+                raw, _ = self.fixture([])
+                for day in (1, 3, 9, 15, 21):
+                    del raw['locked']['s0'][str(day)]
+                raw['shiftRequests'] = {'s0': {'1': 'overtime'}}
+                if field == 'history':
+                    raw['history']['s0'] = ['off', 'off', 'off', 'overtime', 'off']
+                else:
+                    raw.setdefault(field, {}).setdefault('s0', {})['3'] = 'overtime'
+                r = dispatch(dict(input=raw, seconds=4, qualityFirst=True))
+                self.assertEqual(validate(raw, r['assignments']), [])
+                self.assertEqual(r['allocation']['overtimeByStaff']['s0'], 4)
+                self.assertEqual(r['allocation']['overtimeGapMinimumStaff'], ['s0'])
+
+    def test_unreachable_four_and_proportional_cap_are_not_relaxed(self):
+        raw, _ = self.fixture([1, 3])
+        req = dict(input=raw, seconds=4, qualityFirst=True)
+        # ほかの全日が固定なので4回にはできない。
+        r = dispatch(req)
+        self.assertEqual(r['status'], 'INFEASIBLE')
+        self.assertNotIn('assignments', r)
+        self.assertEqual(r['overtimeGapMinimumStaff'], ['s0'])
+        for day in (9, 15, 21):
+            del raw['locked']['s0'][str(day)]
+        raw['requests'] = {'s0': list(range(2, 31, 2)) + [31]}
+        r = dispatch(req)
+        self.assertEqual(r['status'], 'INFEASIBLE')
+        self.assertLessEqual(r['fixedGapConflicts'][0]['count'], 3)
+        # 希望休による上限がなくても確定数を増やさない。
+        raw['requests'] = {}
+        raw['staff'][0]['overtimeExact'] = 2
+        self.assertEqual(dispatch(req)['status'], 'INFEASIBLE')
+
+    def test_unchanged_plan_when_no_current_pair_or_continuing(self):
+        raw, rows = self.fixture([1, 3])
+        req = dict(input=raw, qualityFirst=True, seconds=4)
+        with patch('solver.service.solve', return_value={'status': 'UNKNOWN'}) as step:
+            dispatch(dict(req, improvementPass=True, initialAssignments=rows))
+            self.assertEqual(step.call_count, 1)
+            self.assertEqual(step.call_args.args[0]['plannedOvertime']['s0'], 2)
+            self.assertNotIn('_minimum_four', step.call_args.kwargs)
+        for dates, prior in [([5], [-3, -1]), ([1, 5], []), ([1, 3, 5], [])]:
+            raw, _ = self.fixture(dates, prior)
+            with patch('solver.service.solve', return_value={'status': 'UNKNOWN'}) as step:
+                dispatch(dict(req, input=raw))
+                self.assertEqual(step.call_args.kwargs['_minimum_four'], [])
+
     def test_four_pair_is_removed_by_same_day_swaps(self):
         raw, rows = self.fixture([1, 3, 12, 22])
         rows['s0']['6'] = 'early'

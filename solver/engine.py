@@ -180,7 +180,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None, _minimum_four=()):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -608,6 +608,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         required(ot <= (holiday_plan.cap(sid) if holiday_plan is not None else ot_profile['cap']), sid + '_ot', ot_label)
         if st.get('overtimeExact') is not None:
             required(ot == st['overtimeExact'], sid + '_ot_exact', label + f"の残業は月{st['overtimeExact']}回ちょうど")
+        if sid in _minimum_four:
+            # 新規作成の仮配分だけ。残業希望などで避けられない中1日を成立させる下限。
+            required(ot >= 4, sid + '_ot_minimum_four', label + 'の中1日の残業には月4回以上が必要')
         if p['overtimeGapTiers'] and st['canOvertime'] and st['type'] != 'part':
             target = p.get('plannedOvertime', {}).get(sid, st.get('overtimeExact'))
             if type(target) is not int or not 0 <= target <= 6:

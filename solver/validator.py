@@ -31,20 +31,19 @@ def rest_exception_count(errors):
     return sum(e.get('count', 1) for e in errors if e['code'] == 'no_consecutive_rest')
 
 
+def fixed_overtime_gaps(p, sid):
+    """実績と指定だけで確定する中1日の並び。今期に終わるものを末日ごとに返す。"""
+    fixed = {i - 6 for i, shift in enumerate(p['history'][sid]) if shift == 'overtime'}
+    for field in ('locked', 'shiftRequests', 'adjustments'):
+        fixed.update(day for day, shift in p[field].get(sid, {}).items() if shift == 'overtime')
+    return [[day - 4, day - 2, day] if day - 4 in fixed else [day - 2, day]
+            for day in sorted(fixed) if day > 0 and day - 2 in fixed]
+
+
 def fixed_gap_conflicts(p, planned):
-    conflicts = []
-    for sid, count in planned.items():
-        fixed = {i - 6 for i, shift in enumerate(p['history'][sid]) if shift == 'overtime'}
-        for field in ('locked', 'shiftRequests'):
-            fixed.update(day for day, shift in p[field].get(sid, {}).items() if shift == 'overtime')
-        for day in sorted(d for d in fixed if d > 0 and d - 2 in fixed):
-            days = [day - 2, day]
-            if day - 4 in fixed:
-                days.insert(0, day - 4)
-            elif count > 3:
-                continue
-            conflicts.append({'staff': sid, 'count': count, 'days': days})
-    return conflicts
+    return [{'staff': sid, 'count': count, 'days': days}
+            for sid, count in planned.items() for days in fixed_overtime_gaps(p, sid)
+            if len(days) == 3 or count <= 3]
 
 
 def validate(raw, assignments):
