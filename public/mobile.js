@@ -541,8 +541,20 @@ function backupFile(){
 }
 function markExported(){data.lastExport=new Date().toISOString();save();settings();toast('バックアップを書き出しました');}
 function canShareBackup(){try{return !!navigator.canShare&&navigator.canShare({files:[backupFile()]});}catch(e){return false;}}
+function confirmBackupOutput(sharing){
+ const saved=data.savedTables||[],work=workPeriods(data);
+ const periods=[...new Set([...Object.keys(data.schedules),...saved.map(t=>t.period)])].sort();
+ const range=periods.length>1?periods[0]+' ～ '+periods[periods.length-1]:periods[0]||'期間なし';
+ const action=sharing?'共有':'書き出し';
+ return confirm([
+  '全期間のバックアップを'+action+'しますか？',
+  range+'（'+periods.length+'期間）　保存表 '+saved.length+'件、作業表 '+work.length+'期間',
+  'ファイル名の月以外も対象です。職員名（保存当時の氏名を含む）・希望休・有給・勤務情報などが含まれます。',
+  sharing?'共有先を確認してください。':'保管先を確認してください。'
+ ].join('\n'));
+}
 async function shareBackup(){
- if(workPeriods(data).length&&!confirm('全期間の作業表を含むバックアップを共有します。職員名と勤務情報が含まれます。共有先を確認してください。続けますか？'))return;
+ if(!confirmBackupOutput(true))return;
  try{await navigator.share({files:[backupFile()],title:'公休表のバックアップ'});markExported();}catch(e){if(e?.name!=='AbortError')notify('共有できませんでした。「データを書き出す」を使ってください。');}}
 function renderSchedule(view){
 const exists=hasTable();
@@ -1338,16 +1350,18 @@ function editHistory(id){
 function historyImportDialog(){const d=modal('前期の表を選ぶ'),date=new Date(Date.UTC(state.year,state.month-2,1)),previous=key(date.getUTCFullYear(),date.getUTCMonth()+1),records=data.savedTables.filter(r=>r.period===previous);d.append(el('p','手入力済みの職員は変更しません。未入力の職員だけ、前期の勤務を取り込みます。入力画面には直前5日分を表示します。それ以前の夜勤・明け・公休の並びに確認が必要な場合は7日分を表示します。','muted'));if(!records.length){d.append(el('p','直前の期間の保存表がありません。'),button('入力一覧に戻る',()=>editHistory(),'wide'));return;}const choice=select(records.map(r=>[r.id,r.name]),records[records.length-1].id),error=el('p','','danger');d.append(field('保存した表',choice),error,button('未入力の人だけ取り込む',()=>{const record=records.find(r=>r.id===choice.value),s=schedule(),result=RosterStorage.takeHistory(record,key(),activeStaff(),s.history,SHIFT);if(!result.added){error.textContent='取り込める未入力の職員はいません。';return;}const old=s.history;s.history=result.history;if(!save(true)){if(old===undefined)delete s.history;else s.history=old;error.textContent=state.storageError;return;}$('dialog').close();render();toast(result.added+'人の前期勤務を取り込みました');},'primary wide'));}
 function settings(){const d=modal('設定・データ');const spread=select([['1','最大1日まで'],['0','全員同じにする']],String(data.preferences.maxExtraOffSpread));const saved=el('p','','muted');saved.setAttribute('role','status');spread.onchange=()=>{data.preferences.maxExtraOffSpread=Number(spread.value);saved.textContent=save()?'この端末に保存しました':state.storageError;render();};d.append(button('必要人数を確認・変更',editStaffing,'wide'),field('余った休みの配り方',spread),saved,el('p','余った休みは、比較対象の職員間で差が1日以内になるよう配分します。「全員同じ」では差を0日にします。公休日数を固定した人は、追加公休の比較には含めません。長期休暇などで今期だけ比較から外す人は、「希望・前期」の希望入力で設定できます。','muted'),el('p','例：最低9日の人が11日、最低8日の人が10日なら、どちらも追加2日で同じです。','muted'),el('p',daysSinceExport()===null?'まだ書き出していません。':`最後の書き出し：${new Date(data.lastExport).toLocaleDateString('ja-JP')}`,'muted'),el('p','バックアップには職員名・入力・保存一覧と、名前を付けていない作業表も全期間分含まれます。作業表付きのファイルは3.137以降で読み込めます。保管先にご注意ください。','muted'),...(canShareBackup()?[button('LINEやドライブに保管する',shareBackup,'wide')]:[]),button('データを書き出す',exportData,'wide'),button('データを読み込む',()=>$('import').click(),'wide'));const help=el('details');help.append(el('summary','計算結果の意味'),el('p','「条件が両立しない」＝登録した条件と前期の仮定では数学的に不可能。「時間内に見つからない」＝不可能かどうかは未確定。','small'),el('p','条件を満たす表でも、じっくり計算すると公平さや勤務バランスが改善する場合があります。最適と確認できた表は、時間を増やしても評価は良くなりません。','small'),el('p','職員名を除いた勤務条件と作成結果を、作成中と結果の受け取りのためサーバーに暗号化して一時記録します。受け取り期限とサーバーでの保管期間はプランによって異なります。Vercelの管理権限を持つ人は内容を確認できます。保存した表と職員名はこのブラウザに保存されます。別の端末へは書き出しファイルで移せます。','small'),el('p','人数は朝7:00・昼10:00・夕17:45を検査します。休憩・資格別配置など、未登録の現場ルールは別途確認してください。','small'));d.append(help,el('p',document.querySelector('footer').textContent,'muted'));}
 function downloadBackup(){
+ if(!confirmBackupOutput(false))return false;
  const file=backupFile(),url=URL.createObjectURL(file);
  const a=el('a');a.href=url;a.download=file.name;a.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ return true;
 }
 function backupError(message){
  notify(message);
  if($('dialog').open)$('dialog-body').append(el('p',message,'danger'));
 }
 function exportData(){
- try{downloadBackup();markExported();}catch(e){backupError(e.message);}
+ try{if(downloadBackup())markExported();}catch(e){backupError(e.message);}
 }
 function workPeriods(source){
  return Object.keys(source.schedules).filter(k=>Object.values(source.schedules[k].assignments||{}).some(row=>Object.keys(row||{}).length)).sort();
@@ -1380,7 +1394,7 @@ function confirmBackup(prepared){
   el('p',incoming.length?'読み込む作業表 '+incoming.length+'期間：'+incoming.join('、'):'このファイルには作業表がありません。現在の作業表はすべて消えます。','danger'),
   el('p','残したい表がある場合は、今のデータを全期間まとめて書き出し、ファイルが保存されたことを確認してから切り替えてください。職員名と勤務情報を含みます。','muted'),
   button('今のデータを作業表ごと書き出す',()=>{
-   try{downloadBackup();note.textContent='書き出しを開始しました。保存先でファイルを確認してください。';}
+   try{note.textContent=downloadBackup()?'書き出しを開始しました。保存先でファイルを確認してください。':'';}
    catch(e){note.textContent=e.message;}
   },'wide'),note,button('キャンセル',()=>$('dialog').close(),'secondary wide'),
   button('バックアップに切り替える',()=>{

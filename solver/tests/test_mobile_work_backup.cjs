@@ -81,5 +81,26 @@ function setTable(h,shift='early'){
  }
  let shared=false;h.ctx.navigator.share=async()=>{shared=true;};h.ctx.confirm=()=>false;
  await h.ctx.shareBackup();assert(!shared);
+ // 作業表がなく、入力から消えた期間に保存表だけが残る場合も確認する。
+ const empty=fixture(),prompts=[];
+ empty.eval("data.savedTables=[RosterStorage.capture(data,key(),'架空表','id')];data.savedTables[0].staff[0].name='架空旧名'");
+ empty.ctx.changePeriod(3);
+ empty.eval("delete data.schedules['2026-10']");
+ let sent=null;
+ empty.ctx.navigator.share=async({files})=>{sent=files[0];};
+ empty.ctx.confirm=msg=>{prompts.push(msg);return false;};
+ await empty.ctx.shareBackup();empty.ctx.exportData();
+ assert.equal(sent,null);assert(!empty.eval('data.lastExport'));
+ assert.equal(prompts.length,2);
+ for(const msg of prompts){
+  assert.match(msg,/全期間/);assert.match(msg,/職員名/);
+  assert.match(msg,/2026-10 ～ 2027-01（2期間）　保存表 1件、作業表 0期間/);
+ }
+ assert.match(prompts[0],/共有先/);assert.match(prompts[1],/保管先/);
+ empty.ctx.confirm=()=>true;await empty.ctx.shareBackup();
+ assert.equal(JSON.parse(await sent.text()).savedTables[0].staff[0].name,'架空旧名');
+ assert(empty.eval('data.lastExport'));
+ await read(h,file);await h.click('今のデータを作業表ごと書き出す');
+ assert(!h.nodes['dialog-body'].text.includes('書き出しを開始しました'));
  console.log('PASS: 作業表付きバックアップの往復・複数期間・旧形式・中止・破損・容量不足・共有');
 })().catch(e=>{console.error(e);process.exitCode=1;});
