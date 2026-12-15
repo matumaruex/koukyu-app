@@ -11,7 +11,7 @@ from ortools.sat.python import cp_model
 from .early_streak import EARLY_SHIFTS, three_day_limits
 from .input_data import normalize, SHIFTS, overtime_profile
 from .validator import validate, is_rule_exception, exception_count, rest_exception_count, SHORTFALL_CODES
-from . import ab_distribution, night_distribution, overtime_spacing
+from . import ab_distribution, interval_spacing, night_distribution, overtime_spacing
 from .background_normal import allocation_rank
 from .allocation import covers, metrics, weights, quality_value, minor_unit, optimization_policy, overtime_scales, REMAINDER_POLICY
 from .night_preferences import report as preference_report
@@ -39,7 +39,8 @@ REMAINDER_STRICT_SECONDS = 5
 SEARCH_WORKERS = 8
 
 
-def _polish_nights(raw, p, rows, deadline, allow_staffing_shortfall, permitted_shortfall):
+def _checked_swap(raw, p, deadline, allow_staffing_shortfall, permitted_shortfall):
+    """交換前後で独立検査と上位の条件を照合し、従来の採用順位でも改善することを確認する。"""
     def checked_errors(rows):
         if time.monotonic() >= deadline:
             return None
@@ -109,6 +110,11 @@ def _polish_nights(raw, p, rows, deadline, allow_staffing_shortfall, permitted_s
             return True
         return False
 
+    return accept
+
+
+def _polish_nights(raw, p, rows, deadline, allow_staffing_shortfall, permitted_shortfall):
+    accept = _checked_swap(raw, p, deadline, allow_staffing_shortfall, permitted_shortfall)
     return night_distribution.polish(p, rows, deadline, accept)
 
 
@@ -1304,6 +1310,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         return result
     assignments = initial_assignments if keep_previous else phase_candidate if phase_candidate is not None else extract(solver)
     before_polish = assignments
+    finish_by = time.monotonic() + finishing_seconds
+    if _deadline is not None:
+        finish_by = min(finish_by, _deadline)
     refinements = []
     if quality_first and p.get('periodBalance') and spacing_seconds:
         def balance_periods(p, rows, budget):
@@ -1347,6 +1356,18 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             if severe_reference is None or polished is assignments or not preference_priority(
                     len(preference_report(p, polished)['unmet']), polished):
                 assignments = polished
+            elapsed += time.monotonic() - started
+    # 通常作成の仕上げで余った時間だけ使う。仮配分・診断・指定調整では実行しない。
+    if (quality_first and not relax_wishes and _repair_reference is None and _holiday_plan is None
+            and p['nightGapSpacing'] and p['overtimeSpacing'] and p['overtimeGapTiers'] and p.get('periodBalance')):
+        started = time.monotonic()
+        deadline = min(finish_by, started + .2)
+        if started < deadline:
+            accept = _checked_swap(raw, p, deadline, allow_staffing_shortfall, permitted_shortfall)
+            refined = interval_spacing.polish(p, assignments, deadline, accept)
+            if refined is not assignments and (severe_reference is None or not preference_priority(
+                    len(preference_report(p, refined)['unmet']), refined)):
+                assignments = refined
             elapsed += time.monotonic() - started
     result['seconds'] = round(elapsed, 3)
     if p['nightGapSpacing'] and assignments != before_polish:
