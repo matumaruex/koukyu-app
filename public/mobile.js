@@ -865,26 +865,50 @@ function nightGapExcessMax(){
  }
  return excess;
 }
+// 前期の最後の同じ勤務から、今期に終わる組だけを集計する。履歴の空白は補わない。
+function shiftIntervals({st,starts,halves,thirds},shift){
+ const name=st.name,past=historyValues(st.id)||[];
+ const counts=el('span',undefined,'placement-counts');
+ counts.append(el('span','前半・後半 '+halves.join('・')+'回'),el('span',' ／ ','placement-divider'),el('span','序盤・中盤・終盤 '+thirds.join('・')+'回'));
+ const last=past.lastIndexOf(shift);
+ if(!starts.length||(last<0&&starts.length===1)){
+  const row=el('p',name+(starts.length?'：今期1回・前期との間隔は不明':'：今期0回'),'small');
+  row.append(counts);
+  return row;
+ }
+ const dates=last<0?starts:[last-past.length+1,...starts];
+ const pairs=dates.slice(1).map((end,i)=>({start:dates[i],end,gap:end-dates[i]}));
+ pairs.sort((a,b)=>a.gap-b.gap);
+ const shortest=pairs[0].gap,count=pairs.filter(p=>p.gap===shortest).length;
+ const details=el('details',undefined,'placement-intervals'),list=el('ul',undefined,'small');
+ const short=day=>{const d=dateAt(day);return `${d.getUTCMonth()+1}/${d.getUTCDate()}`;};
+ const summary=el('summary',`${name}：最短${shortest}日（${count}組）・${last<0?'今期のみ':'前期含む'}`);
+ summary.append(counts);
+ details.append(summary);
+ for(const {start,end,gap} of pairs)
+  list.append(el('li',`${gap}日間隔　${start<=0?'前期':''}${short(start)} → ${short(end)}`));
+ details.append(list);
+ return details;
+}
 function monthlyPlacementCounts(){
  const panel=el('details'),n=days(),rows=schedule().assignments;
- panel.append(el('summary','職員別の夜勤・残業の月内配分'));
+ panel.append(el('summary','職員別の夜勤・残業の月内配分と間隔'),
+  el('p','同じ勤務の開始日を比べます（16日→19日は3日間隔）。職員名を開くと日付を確認できます。','small'),
+  el('p','前期の記録に同じ勤務があれば、最後の1回から今期初回までの間隔も含めます。','small'));
  for(const [shift,label] of [['night','夜勤'],['overtime','残業']]){
   const entries=[];
   for(const st of activeStaff()){
    if(st.type==='part'||(shift==='night'?st.nightShiftType==='none':!st.canOvertime))continue;
-   const counts=parts=>Array.from({length:parts},(_,i)=>{
-    let count=0;
-    for(let d=Math.floor(i*n/parts)+1;d<=Math.floor((i+1)*n/parts);d++)
-     if(rows[st.id]?.[d]===shift)count++;
-    return count;
-   });
+   const starts=[];
+   for(let d=1;d<=n;d++)if(rows[st.id]?.[d]===shift)starts.push(d);
+   const counts=parts=>Array.from({length:parts},(_,i)=>
+    starts.filter(d=>d>Math.floor(i*n/parts)&&d<=Math.floor((i+1)*n/parts)).length);
    const halves=counts(2),thirds=counts(3);
    const excess=a=>Math.max(0,Math.max(...a)-Math.min(...a)-1);
-   entries.push({name:st.name,halves,thirds,score:excess(halves)+excess(thirds)});
+   entries.push({st,starts,halves,thirds,score:excess(halves)+excess(thirds)});
   }
   panel.append(el('h4',label));
-  for(const r of entries.sort((a,b)=>b.score-a.score))
-   panel.append(el('p',r.name+'：前半・後半 '+r.halves.join('・')+'回 ／ 序盤・中盤・終盤 '+r.thirds.join('・')+'回','small'));
+  for(const r of entries.sort((a,b)=>b.score-a.score))panel.append(shiftIntervals(r,shift));
  }
  return panel;
 }
