@@ -866,23 +866,26 @@ function nightGapExcessMax(){
  return excess;
 }
 // 前期の最後の同じ勤務から、今期に終わる組だけを集計する。履歴の空白は補わない。
-function shiftIntervals({st,starts,halves,thirds},shift){
- const name=st.name,past=historyValues(st.id)||[];
+function intervalStats(st,starts,shift){
+ const past=historyValues(st.id)||[],last=past.lastIndexOf(shift);
+ const dates=last<0?starts:[last-past.length+1,...starts];
+ const pairs=dates.slice(1).map((end,i)=>({start:dates[i],end,gap:end-dates[i]}));
+ pairs.sort((a,b)=>a.gap-b.gap);
+ const shortest=pairs[0]?.gap??Number.MAX_SAFE_INTEGER;
+ return {pairs,shortest,count:pairs.filter(p=>p.gap===shortest).length,hasPrevious:last>=0};
+}
+function shiftIntervals({st,starts,halves,thirds,pairs,shortest,count,hasPrevious}){
+ const name=st.name;
  const counts=el('span',undefined,'placement-counts');
  counts.append(el('span','前半・後半 '+halves.join('・')+'回'),el('span',' ／ ','placement-divider'),el('span','序盤・中盤・終盤 '+thirds.join('・')+'回'));
- const last=past.lastIndexOf(shift);
- if(!starts.length||(last<0&&starts.length===1)){
+ if(!pairs.length){
   const row=el('p',name+(starts.length?'：今期1回・前期との間隔は不明':'：今期0回'),'small');
   row.append(counts);
   return row;
  }
- const dates=last<0?starts:[last-past.length+1,...starts];
- const pairs=dates.slice(1).map((end,i)=>({start:dates[i],end,gap:end-dates[i]}));
- pairs.sort((a,b)=>a.gap-b.gap);
- const shortest=pairs[0].gap,count=pairs.filter(p=>p.gap===shortest).length;
  const details=el('details',undefined,'placement-intervals'),list=el('ul',undefined,'small');
  const short=day=>{const d=dateAt(day);return `${d.getUTCMonth()+1}/${d.getUTCDate()}`;};
- const summary=el('summary',`${name}：最短${shortest}日（${count}組）・${last<0?'今期のみ':'前期含む'}`);
+ const summary=el('summary',`${name}：最短${shortest}日（${count}組）・${hasPrevious?'前期含む':'今期のみ'}`);
  summary.append(counts);
  details.append(summary);
  for(const {start,end,gap} of pairs)
@@ -893,8 +896,8 @@ function shiftIntervals({st,starts,halves,thirds},shift){
 function monthlyPlacementCounts(){
  const panel=el('details'),n=days(),rows=schedule().assignments;
  panel.append(el('summary','職員別の夜勤・残業の月内配分と間隔'),
-  el('p','同じ勤務の開始日を比べます（16日→19日は3日間隔）。職員名を開くと日付を確認できます。','small'),
-  el('p','前期の記録に同じ勤務があれば、最後の1回から今期初回までの間隔も含めます。','small'));
+  el('p','間隔が短い人から、同じ最短日数なら組数が多い人から表示します。職員名を開くと日付が分かります。','small'),
+  el('p','16日→19日は3日間隔です。前期に同じ勤務の記録があれば、最後の1回から今期初回までを含めます。','small'));
  for(const [shift,label] of [['night','夜勤'],['overtime','残業']]){
   const entries=[];
   for(const st of activeStaff()){
@@ -905,10 +908,12 @@ function monthlyPlacementCounts(){
     starts.filter(d=>d>Math.floor(i*n/parts)&&d<=Math.floor((i+1)*n/parts)).length);
    const halves=counts(2),thirds=counts(3);
    const excess=a=>Math.max(0,Math.max(...a)-Math.min(...a)-1);
-   entries.push({st,starts,halves,thirds,score:excess(halves)+excess(thirds)});
+   entries.push({st,starts,halves,thirds,score:excess(halves)+excess(thirds),...intervalStats(st,starts,shift)});
   }
   panel.append(el('h4',label));
-  for(const r of entries.sort((a,b)=>b.score-a.score))panel.append(shiftIntervals(r,shift));
+  // 比べられる組がない人は末尾。日数と組数が同じなら従来の月内配分順を保つ。
+  entries.sort((a,b)=>a.shortest-b.shortest||b.count-a.count||b.score-a.score);
+  for(const r of entries)panel.append(shiftIntervals(r));
  }
  return panel;
 }
