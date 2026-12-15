@@ -78,9 +78,6 @@ class IntervalTests(unittest.TestCase):
         self.assertEqual(validate(raw, after), [])
         for sid in before:
             self.assertEqual(Counter(before[sid].values()), Counter(after[sid].values()))
-            def weekends(row):
-                return sum((int(d) + 3) % 7 >= 5 and value not in ('nightOff', 'off') for d, value in row.items())
-            self.assertEqual(weekends(before[sid]), weekends(after[sid]))
         for d in map(str, range(1, 32)):
             self.assertEqual(Counter(row[d] for row in before.values()), Counter(row[d] for row in after.values()))
 
@@ -138,12 +135,15 @@ class IntervalTests(unittest.TestCase):
             raw['history']['s0'] = ['off'] * (n - 1) + ['overtime']
             self.assertFalse(moves())
 
-    def test_weekend_work_cannot_be_transferred_to_the_other_person(self):
-        # 同じ31日間で、11・13日目が土曜・月曜となる期間に替える。
+    def test_weekend_counts_do_not_block_the_same_improvement(self):
+        # 10月期は月曜と水曜、12月期は土曜と月曜。曜日が変わっても同じ交換を採用する。
         raw, rows = overtime_case()
+        october = finish(raw, rows)
         raw.update(year=2026, month=12)
-        self.assertEqual(validate(raw, rows), [])
-        self.assertIs(finish(raw, rows), rows)
+        december = finish(raw, rows)
+        self.check_swap(raw, rows, december)
+        self.assertEqual(december, october)
+        self.assertEqual((december['s0']['11'], december['s0']['13']), ('overtime', 'off'))
 
     def test_deadline_and_failed_verification_keep_original(self):
         raw, rows = overtime_case()

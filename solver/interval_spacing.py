@@ -30,7 +30,6 @@ def _gain(before, after):
 def _moves(p, rows, shift, protected, deadline):
     n = p['days']
     width = 3 if shift == 'night' else 1
-    weekend = {d for d in range(1, n + 1) if (p['start'].weekday() + d - 1) % 7 >= 5}
     starts, last, old = {}, {}, {}
     for st in p['staff']:
         sid = st['id']
@@ -63,10 +62,6 @@ def _moves(p, rows, shift, protected, deadline):
                     continue
                 # 別の勤務の間隔を動かさず、各人の勤務別回数と日別の人数をすべて保つ。
                 if (shift == 'night' and counts['overtime']) or (shift == 'overtime' and (counts['night'] or counts['nightOff'])):
-                    continue
-                # 土日の勤務開始日数を一方から他方へ移さない。明けは開始日に含めない。
-                if sum((left[str(d)] not in ('off', 'nightOff')) - (right[str(d)] not in ('off', 'nightOff'))
-                       for d in changed if d in weekend):
                     continue
                 after = []
                 for sid, out, incoming in ((a, i, j), (b, j, i)):
