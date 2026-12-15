@@ -12,6 +12,28 @@ const setRows=rows=>{
  h.eval('schedule().workSignature=inputData().signature');
 };
 
+// 同じ職員でも勤務ごとに順序を変える。前期との組も数え、不明・0回は後ろに残す。
+{
+ const people=['甲','乙','丙','丁','戊'].map(name=>({id:name,name,type:'full',canOvertime:true,nightShiftType:'all'}));
+ const t=harness(null,{current:{staff:people,schedules:{'2026-10':{requests:{},assignments:{}}}}});
+ const s=t.ctx.schedule();
+ s.history={丁:['off','off','off','off','overtime']};
+ s.assignments=fullMonth({
+  甲:{...shifts([1,6,11]),...shifts([17,20],'night')},
+  乙:{...shifts([1,4,9]),...shifts([12,16],'night')},
+  丙:{...shifts([10,13,16]),...shifts([14,19],'night')},
+  丁:{2:'overtime',25:'night'},戊:{}
+ });
+ const before=t.get('data');
+ const order=()=>t.eval('monthlyPlacementCounts()').children
+  .filter(e=>e.tagName==='DETAILS'||(e.tagName==='P'&&e.text.includes('今期0回'))||e.text.includes('今期1回・'))
+  .map(e=>e.text[0]).join('');
+ assert.equal(order(),'甲乙丙丁戊丁丙乙甲戊');
+ assert.deepEqual(t.get('data'),before);
+ delete s.history.丁;
+ assert.equal(order(),'甲乙丙丁戊丙乙甲丁戊');
+}
+
 // 2分割・3分割の回数も、甲の最短も同じ。24日目と27日目の担当だけを交代する。
 function swap(last){
  setRows({a:shifts([1,4,11,17,21,last]),b:shifts([2,8,13,18,51-last,31])});
