@@ -93,7 +93,7 @@ def reconcile_proofs(result, p, before, rows, *, placement_improved):
 
 def search(model, p, *, seconds, priority, objective, overtime, new_solver,
            extract, priority_of, overtime_spread=None, initial_assignments=None, resume=None, idle_seconds=None,
-           surplus=None, placement_addend=None, refine_placement=None, rank_of=None):
+           surplus=None, placement_addend=None, refine_placement=None, rank_of=None, pause_after_conditions=None):
     limits = dict(IDLE_SECONDS, **(idle_seconds or {}))
     start = time.monotonic()
     resume = resume or {}
@@ -243,6 +243,12 @@ def search(model, p, *, seconds, priority, objective, overtime, new_solver,
         return progress, idle_limit_reached
 
     for name in STAGES[STAGES.index(stage):]:
+        # 不足の最少が確定してからだけ、仮配分の入れ替えに残り時間を渡す。
+        # 元の下書きは同じ配分で次の段階から再開できる。
+        if (name == 'overtime' and pause_after_conditions and proven.get('conditions')
+                and remaining() >= 1 and pause_after_conditions(candidate)):
+            pending = name
+            break
         expression = exprs[name]
         if expression is None:
             idle = 0

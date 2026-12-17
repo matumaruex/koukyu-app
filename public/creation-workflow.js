@@ -41,8 +41,17 @@ function compare(a,b){const quality=compareRanks(rank(a),rankWithReference(b,a.a
  const proof=r=>[r.status==='OPTIMAL'||r.status==='DRAFT'&&r.solverStatus==='OPTIMAL',!!r.preferencePriorityProven,!!r.allocation?.minimumOvertimeProven,overtimeMinimumProven(r),!!r.shortfallProvenMinimum,!!r.nightFairness?.minimumSpreadProven];
  const u=proof(a),v=proof(b);for(let i=0;i<u.length;i++)if(u[i]!==v[i])return Number(v[i])-Number(u[i]);return 0;}
 function candidate(r){return r?.assignments&&Object.keys(r.assignments).length>0&&['OPTIMAL','FEASIBLE','DRAFT'].includes(r.status);}
+function distribution(r){
+ const counts=r?.allocation?.overtimeByStaff;
+ return counts?JSON.stringify(Object.keys(counts).sort().map(id=>[id,counts[id]])):null;
+}
+function carryRetry(previous,current){
+ const retry=previous?.overtimeRetry;
+ return retry&&!current.overtimeRetry&&distribution(previous)===distribution(current)&&(retry.accepted||current.staffingShortfallTotal)
+   ?{...current,overtimeRetry:retry}:current;
+}
 async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true,onExtend=()=>{},improvement=false,compareInitial=false}){
- let initialRank=null,best=null,last=null,seconds=0,spent=0,error=null,resume=null,done=false,shortfallBound=null;const rounds=[];
+ let initialRank=null,best=null,last=null,seconds=0,spent=0,error=null,resume=null,done=false;const rounds=[],bounds=new Map();
  while(MAX_SECONDS-spent>0.1){
   if(!isCurrent())return {stale:true};
   const budget=Math.min(BASE_SECONDS,MAX_SECONDS-spent),baseline=best?.assignments||initialAssignments;
@@ -56,13 +65,16 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
    spent+=Number.isFinite(r.seconds)&&r.seconds>0?r.seconds:budget;
    seconds+=elapsed;rounds.push({seconds:elapsed,status:r.status,reason:r.search?.reason||null,stage:r.search?.resume?.stage||null,
     ...(Array.isArray(r.search?.unconfirmedStages)?{unconfirmedStages:r.search.unconfirmedStages}:{})});
-   // 理論上の下限は回を重ねても有効なので、いちばん高い値を使う。
-   if(Number.isInteger(r.shortfallLowerBound))shortfallBound=Math.max(shortfallBound??0,r.shortfallLowerBound);
+   // 仮回数が違えば人数不足の下限も違う。採用表と同じ配分での下限だけ残す。
+   if(Number.isInteger(r.shortfallLowerBound)){
+    const key=distribution(r);
+    bounds.set(key,Math.max(bounds.get(key)??0,r.shortfallLowerBound));
+   }
    const improved=candidate(r)&&(!best||(input.nightGapSpacing===true
     ?compareRanks(rank(r),rankWithReference(best,r.allocation))<0||(sameAssignments(r.assignments,best.assignments)&&compare(r,best)<=0)
     :compare(r,best)<=0));
    if(improved){
-    best=r;
+    best=carryRetry(best,r);
     if(Number.isInteger(r.allocation?.periodPreferenceReference)){
      input={...input,periodPreferenceReference:r.allocation.periodPreferenceReference};
      if(Number.isInteger(r.allocation.periodSevereReference))input.periodSevereReference=r.allocation.periodSevereReference;
@@ -79,7 +91,8 @@ async function run({input,initialAssignments,request,nextSeed,isCurrent=()=>true
    onExtend(r);
   }catch(e){if(!isCurrent())return {stale:true};error=e;break;}
  }
- if(best&&shortfallBound!==null&&Number.isInteger(best.staffingShortfallTotal))best={...best,shortfallLowerBound:Math.min(shortfallBound,best.staffingShortfallTotal)};
+ const shortfallBound=bounds.get(distribution(best));
+ if(best&&shortfallBound!==undefined&&Number.isInteger(best.staffingShortfallTotal))best={...best,shortfallLowerBound:Math.min(shortfallBound,best.staffingShortfallTotal)};
  return {best,last,seconds,rounds,error,done,stale:false,...(initialRank?{initialRank}:{})};
 }
 function sameAssignments(a,b){
@@ -99,7 +112,7 @@ async function create(options){
  if(extra.stale)return extra;
  const other=extra.best;
  const useOther=other&&(compareRanks(rank(other),rankWithReference(best,other.allocation))<0||(sameAssignments(other.assignments,best.assignments)&&compare(other,best)<0));
- return {...extra,best:useOther?other:best,seconds:first.seconds+extra.seconds,rounds:first.rounds.concat(extra.rounds),automaticImprovement:true,error:extra.error||(!other?'追加計算を完了できませんでした。':null)};
+ return {...extra,best:useOther?carryRetry(best,other):best,seconds:first.seconds+extra.seconds,rounds:first.rounds.concat(extra.rounds),automaticImprovement:true,error:extra.error||(!other?'追加計算を完了できませんでした。':null)};
 }
 return {BASE_SECONDS,MAX_SECONDS,rank,compare,compareRanks,sameAssignments,overtimeMinimumProven,run,create};
 });

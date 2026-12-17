@@ -96,12 +96,26 @@ def compare(a, b):
 def candidate(r):
     return bool(r and r.get('assignments') and r.get('status') in ('OPTIMAL', 'FEASIBLE', 'DRAFT'))
 
+
+def distribution(r):
+    counts = ((r or {}).get('allocation') or {}).get('overtimeByStaff')
+    return tuple(sorted(counts.items())) if counts is not None else None
+
+
+def carry_retry(previous, current):
+    retry = (previous or {}).get('overtimeRetry')
+    if (retry and 'overtimeRetry' not in current and distribution(previous) == distribution(current)
+            and (retry['accepted'] or current.get('staffingShortfallTotal'))):
+        return dict(current, overtimeRetry=retry)
+    return current
+
+
 async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, progress=None, improvement=False, compare_initial=False):
     best = last = resume = None
     initial_rank = None
     seconds = spent = 0
     done = False
-    bound = None
+    bounds = {}
     rounds = []
     while max_seconds - spent > .1:
         if progress:
@@ -133,13 +147,16 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
                        'stage': (search.get('resume') or {}).get('stage'),
                        **({'unconfirmedStages': search['unconfirmedStages']} if 'unconfirmedStages' in search else {})})
         lower = r.get('shortfallLowerBound')
-        if isinstance(lower, int) and not isinstance(lower, bool): bound = max(bound or 0, lower)
+        if type(lower) is int:
+            # 仮回数が違えば人数不足の下限も違う。採用表と同じ配分での下限だけ残す。
+            key = distribution(r)
+            bounds[key] = max(bounds.get(key, 0), lower)
         improved = candidate(r) and (not best or compare(r, best) <= 0)
         if improved and best and input_data.get('nightGapSpacing') and r['assignments'] != best['assignments']:
             # 同点の別配置には切り替えず、同じ表の証明だけを引き継ぐ。
             improved = rank(r) < rank_with_candidate_reference(best, r)
         if improved:
-            best = r
+            best = carry_retry(best, r)
             reference = (r.get('allocation') or {}).get('periodPreferenceReference')
             if reference is not None:
                 input_data = dict(input_data, periodPreferenceReference=reference)
@@ -157,6 +174,7 @@ async def normal(input_data, initial, solve, max_seconds=480, base_seconds=60, p
         resume = search.get('resume') if improved or not best else None
         if max_seconds - spent <= .1:
             rounds[-1]['timeLimitReached'] = True
+    bound = bounds.get(distribution(best))
     if best and bound is not None and isinstance(best.get('staffingShortfallTotal'), int):
         best = {**best, 'shortfallLowerBound': min(bound, best['staffingShortfallTotal'])}
     return {**({'initialRank': initial_rank} if initial_rank is not None else {}), 'best': best, 'last': last, 'seconds': seconds, 'rounds': rounds, 'error': '計算を完了できませんでした。' if last and (last.get('status') == 'WORKER_ERROR' or (best and last.get('status') in ('INVALID_INPUT', 'VALIDATION_FAILED'))) else None, 'done': done, 'stale': False}
@@ -183,7 +201,7 @@ async def create_normal(input_data, initial, solve, progress=None):
     # 同点で勤務を動かさない。同じ勤務について新たに得た証明だけは採用できる。
     if other and (rank(other) < rank_with_candidate_reference(best, other) or
                   (other['assignments'] == best['assignments'] and compare(other, best) < 0)):
-        best = other
+        best = carry_retry(best, other)
     return {**extra, 'best': best, 'seconds': first['seconds'] + extra['seconds'],
             'rounds': first['rounds'] + extra['rounds'], 'automaticImprovement': True,
             'error': extra['error'] or (None if other else '追加計算を完了できませんでした。')}

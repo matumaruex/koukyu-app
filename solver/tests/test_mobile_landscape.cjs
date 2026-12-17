@@ -5,8 +5,8 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  {id:'a',name:'作成時の職員A',type:'full',monthlyDaysOff:9,nightShiftType:'all'},
  {id:'b',name:'作成時の職員B',type:'full',monthlyDaysOff:9,nightShiftType:'all'}],
  schedules:{'2026-10':{requests:{a:[7]},assignments:{},history:{a:Array(7).fill('off'),b:Array(7).fill('off')}}}};
-function start(){
- const h=harness(null,{current:raw});
+function start(response){
+ const h=harness(null,{current:raw,response});
  h.eval("schedule().assignments={a:{'1':'early','7':'off'},b:{'1':'night','2':'nightOff','3':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature};render()");
  const shell=h.nodes.dialog;
  shell.className='';shell.classList={
@@ -59,6 +59,25 @@ const body=h=>h.nodes['dialog-body'];
  assert.equal(editing.get('schedule().assignments.a[1]'),'late');
  assert(body(editing).className.includes('landscape-enlarged'));assert.equal(cell().text,'B');
 
+ // 検査中に横画面を開き直した場合も、現在の表だけを描き直す。
+ const delayed=[];
+ const checking=start(()=>new Promise(resolve=>delayed.push(resolve)));
+ open(checking);await checking.click('文字を大きく');
+ const edit=async shift=>{
+  body(checking).all('td').find(td=>td.attributes.role==='button').click();
+  body(checking).all('select')[0].value=shift;
+  await checking.click('変更を反映');await new Promise(setImmediate);
+ };
+ const label=()=>body(checking).all('button').find(b=>b.className==='landscape-notice-button')?.text;
+ await edit('late');assert.equal(label(),'確認中');
+ await edit('early');assert.equal(label(),'確認中');
+ delayed[0]({status:'VALID',boundaryComplete:true});await new Promise(setImmediate);
+ assert.equal(label(),'確認中');assert.equal(checking.get('metadata()'),null);
+ await checking.click('閉じる');open(checking);assert.equal(label(),'確認中');
+ delayed[1]({status:'INVALID',boundaryComplete:true,validationErrors:[{code:'request',staff:'s0',day:1}]});await new Promise(setImmediate);
+ assert.equal(label(),'要修正');
+ await checking.click('要修正');assert(body(checking).all('section')[0].text.includes('注意1件'));
+ await checking.click('注意を閉じる');await checking.click('閉じる');
  // 条件を変更済みの作業表も、当時の職員と希望で表示し、新しい入力へ混ぜない。
  const stale=start();stale.eval("data.staff[0].name='変更後の職員A';data.staff[0].monthlyDaysOff=10;save(true);render()");
  assert(stale.get('workChanged()'));const changed=stale.get('data'),old=stale.get('schedule().workSnapshot');
@@ -77,15 +96,15 @@ const body=h=>h.nodes['dialog-body'];
  const warning=start();warning.eval("schedule().meta={status:'DRAFT',signature:inputData().signature,ruleExceptions:[{code:'consecutive',staff:'s0',day:4,actual:4,limit:3}],historyVerification:{issues:[{staff:'s0',provided:5,required:6,reasons:['consecutive']}]},nightRestPreferences:{rule:'night-request-gap-1',unmet:[{staff:'s0',day:7}]}};render()");
  open(warning);for(const text of ['人数不足','勤務条件の例外：1件','前期をまたぐ条件の確認が未完了','夜勤後にできなかった希望休','作成時の職員A'])assert(body(warning).text.includes(text),text);
  assert(!body(warning).text.includes('記号・ルール'));
- const warned=warning.get('data'),warnedStorage=[...warning.values],dialog=body(warning),table=dialog.all('table')[0],rows=table.all('tr').map(r=>r.children.map(c=>c.text)),panel=dialog.all('section')[0],toggle=dialog.all('button').find(b=>b.text==='注意4件');
- assert(toggle);assert.equal(panel.hidden,true);assert.equal(toggle.attributes['aria-controls'],panel.id);assert.equal(toggle.attributes['aria-expanded'],'false');
+ const warned=warning.get('data'),warnedStorage=[...warning.values],dialog=body(warning),table=dialog.all('table')[0],rows=table.all('tr').map(r=>r.children.map(c=>c.text)),panel=dialog.all('section')[0],toggle=dialog.all('button').find(b=>b.text==='不足');
+ assert(toggle);assert(panel.text.includes('注意4件'));assert.equal(panel.hidden,true);assert.equal(toggle.attributes['aria-controls'],panel.id);assert.equal(toggle.attributes['aria-expanded'],'false');
  const line=dialog.all('div').find(e=>e.className==='landscape-title-line');assert(line.children.includes(toggle));assert.equal(line.children[0].text,'公休表');
  const wrap=dialog.all('div').find(e=>e.className==='month-wrap');assert(!wrap.children.some(e=>e.className==='month-notices'));assert(!wrap.text.includes('人数不足'));
  let focused='';panel.all('button')[0].focus=()=>{focused='close';};toggle.focus=()=>{focused='toggle';};
- await warning.click('注意4件');assert.equal(panel.hidden,false);assert.equal(toggle.attributes['aria-expanded'],'true');assert.equal(focused,'close');assert(panel.text.includes('作成時の職員A 10月19日（月）：4連勤目（上限3日）'));assert(panel.text.includes('入力5日／確認に必要6日'));
+ await warning.click('不足');assert.equal(panel.hidden,false);assert.equal(toggle.attributes['aria-expanded'],'true');assert.equal(focused,'close');assert(panel.text.includes('作成時の職員A 10月19日（月）：4連勤目（上限3日）'));assert(panel.text.includes('入力5日／確認に必要6日'));
  await warning.click('文字を大きく');assert.equal(panel.hidden,false);assert(dialog.className.includes('landscape-enlarged'));
  await warning.click('注意を閉じる');assert.equal(panel.hidden,true);assert.equal(focused,'toggle');assert.equal(toggle.attributes['aria-expanded'],'false');
- await warning.click('注意4件');let prevented=false,stopped=false;panel.onkeydown({key:'Escape',preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});assert(prevented&&stopped);assert.equal(panel.hidden,true);assert(warning.nodes.dialog.open);
+ await warning.click('不足');let prevented=false,stopped=false;panel.onkeydown({key:'Escape',preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});assert(prevented&&stopped);assert.equal(panel.hidden,true);assert(warning.nodes.dialog.open);
  assert.equal(dialog.all('table')[0],table);assert.deepEqual(table.all('tr').map(r=>r.children.map(c=>c.text)),rows);await warning.click('閉じる');
  assert.deepEqual(warning.get('data'),warned);assert.deepEqual([...warning.values],warnedStorage);assert.equal(warning.calls.length,0);
  // 例外の種類・名前・日付・上限を省かず、8件超でも注意内で全件を読める。
@@ -96,13 +115,13 @@ const body=h=>h.nodes['dialog-body'];
  // 保存時の名前と期間で詳細を作り、後の入力変更を混ぜない。
  detail.eval("data.savedTables.push(RosterStorage.capture(data,key(),'注意確認','notice-saved'));data.staff[0].name='変更後';data.staff[0].monthlyDaysOff=10;render()");open(detail);await detail.click('注意2件');assert(body(detail).all('section')[0].text.includes('作成時の職員A 10月19日'));assert(!body(detail).all('section')[0].text.includes('変更後'));await detail.click('閉じる');
  // 人数不足と必須違反も、見出しに続いて該当日と内容を示す。
- const shortages=start();shortages.eval("schedule().meta={status:'DRAFT',signature:inputData().signature,boundaryComplete:true,unmetConditions:[{code:'coverage',day:1,time:420,actual:1,required:4}]};render()");open(shortages);await shortages.click('注意1件');assert(body(shortages).all('section')[0].text.includes('10月16日（金） 朝7:00：1人／必要4人（3人不足）'));await shortages.click('閉じる');
- const invalid=start();invalid.eval("schedule().meta={status:'INVALID',signature:inputData().signature,validationErrors:[{code:'shift_request',staff:'s0',day:4,requested:'early',actual:'late'}]};render()");open(invalid);await invalid.click('注意1件');for(const text of ['作成時の職員A','10月19日（月）','希望は「A（早出）','表は「B（遅出）'])assert(body(invalid).all('section')[0].text.includes(text),text);await invalid.click('閉じる');
+ const shortages=start();shortages.eval("schedule().meta={status:'DRAFT',signature:inputData().signature,boundaryComplete:true,unmetConditions:[{code:'coverage',day:1,time:420,actual:1,required:4}]};render()");open(shortages);await shortages.click('不足');assert(body(shortages).all('section')[0].text.includes('10月16日（金） 朝7:00：1人／必要4人（3人不足）'));await shortages.click('閉じる');
+ const invalid=start();invalid.eval("schedule().meta={status:'INVALID',signature:inputData().signature,validationErrors:[{code:'shift_request',staff:'s0',day:4,requested:'early',actual:'late'}]};render()");open(invalid);await invalid.click('要修正');for(const text of ['作成時の職員A','10月19日（月）','希望は「A（早出）','表は「B（遅出）'])assert(body(invalid).all('section')[0].text.includes(text),text);await invalid.click('閉じる');
  // 希望休の注意が長くても見出しは件数だけ、一覧は全日付を保持する。
  const many=start();many.eval("schedule().meta.nightRestPreferences={rule:'night-request-gap-1',unmet:Array.from({length:31},(_,i)=>({staff:'s0',day:i+1}))};render()");const manyData=many.get('data');open(many);
  await many.click('注意1件');const manyPanel=body(many).all('section')[0];assert(manyPanel.text.includes('10月16日'));assert(manyPanel.text.includes('11月15日'));assert(!body(many).children[0].text.includes('夜勤後にできなかった希望休'));await many.click('注意を閉じる');await many.click('閉じる');assert.deepEqual(many.get('data'),manyData);assert.equal(many.calls.length,0);
  // 条件未確認や必須違反も消さずに見出しから開ける。
- for(const [meta,text]of [[null,'この表の条件確認は未完了です'],[{status:'INVALID'},'条件に合わない勤務があります']]){const bad=start();bad.ctx.testMeta=meta;bad.eval('schedule().meta=testMeta;render()');open(bad);await bad.click('注意1件');assert(body(bad).all('section')[0].text.includes(text));await bad.click('閉じる');}
+ for(const [meta,text]of [[null,'この表の条件確認は未完了です'],[{status:'INVALID'},'条件に合わない勤務があります']]){const bad=start();bad.ctx.testMeta=meta;bad.eval('schedule().meta=testMeta;render()');open(bad);await bad.click(meta?'要修正':'未確認');assert(body(bad).all('section')[0].text.includes('注意1件'));assert(body(bad).all('section')[0].text.includes(text));await bad.click('閉じる');}
  // 同じ勤務を通常・印刷・横表示・保存表で新しい記号にそろえ、値と入力署名を維持する。
  const marks=start();marks.eval("data.staff[0].canOvertime=true;schedule().assignments.a={'1':'overtime','2':'night','3':'nightOff','4':'off'};schedule().shiftRequests={a:{'1':'overtime','2':'night'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature};render()");
  const expected=['残','S','ー','公','・'],symbols=table=>table.all('tr').find(r=>r.className==='roster-staff-row').children.slice(1,6).map(e=>e.text),markData=marks.get('data'),markSignature=marks.get('inputData().signature'),markStorage=[...marks.values];

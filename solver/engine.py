@@ -186,7 +186,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None, _minimum_four=()):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None, _minimum_four=(), _new_creation=False, _pause_after_conditions=None):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -1194,6 +1194,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                                         overtime_spread=overtime_range if overtime_scaled else None,
                                         new_solver=new_solver, extract=extract, priority_of=priority_of,
                                         initial_assignments=initial_assignments, resume=resume,
+                                        pause_after_conditions=_pause_after_conditions,
                                         idle_seconds={'placement': 120} if improvement_pass else None,
                                         **({'rank_of': rank_of} if p['nightGapSpacing'] else {}))
         if quality_result['info'].get('resume') is not None:
@@ -1365,6 +1366,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         if started < deadline:
             accept = _checked_swap(raw, p, deadline, allow_staffing_shortfall, permitted_shortfall)
             refined = interval_spacing.polish(p, assignments, deadline, accept)
+            # 初回の成立表だけ。既存の交換が使わなかった時間枠で、日勤・公休を介した交換も試す。
+            if (_new_creation and not improvement_pass and not any(p['adjustments'].values())
+                    and time.monotonic() < deadline and not validate(raw, refined)):
+                refined = interval_spacing.rotate(p, refined, deadline, accept)
             if refined is not assignments and (severe_reference is None or not preference_priority(
                     len(preference_report(p, refined)['unmet']), refined)):
                 assignments = refined
