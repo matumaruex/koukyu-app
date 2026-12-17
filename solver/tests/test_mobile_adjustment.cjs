@@ -84,6 +84,80 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  assert(why.nodes['dialog-body'].text.includes('架空Aの10月17日（土）までの連勤上限2日'));
  assert(why.nodes['dialog-body'].text.includes('07:00の必要人数4人'));
  let finish;const c=setup({response:()=>new Promise(resolve=>finish=resolve)});c.ctx.storeAdjustment('a',1,'late');const task=c.ctx.runAdjustment();await new Promise(setImmediate);c.ctx.cancelGeneration();finish(response({}));await task;assert.deepEqual(c.get('schedule().assignments'),rows);
+ // 画面・保存の契約を模擬する。全体で悪化なしでも、誰の負担が増えるか先に示す。
+ const change={staff:'s1',label:'残業の最短間隔',before:'9日',after:'3日',worse:true,better:false};
+ const blank={...change,label:'残業の最長空白',before:'14日',after:'23日'};
+ function options(){
+  const first={...response({}),balanceAfter:{nightSpread:0},personalChanges:[change,blank]};
+  const alt=structuredClone(first);
+  Object.assign(alt,{status:'FEASIBLE',minimumChangesProven:false,personalChanges:[],changeCount:4,
+   vsMinimum:[{...change,before:'3日',after:'15日',better:true,worse:false}]});
+  for(const staff of ['s0','s1']){
+   alt.assignments[staff][2]='early';
+   alt.differences.push({staff,day:2,before:'off',after:'early',specified:false});
+  }
+  return {...first,alternative:alt};
+ }
+ const more=setup({response:options}),body=more.nodes;
+ more.ctx.saveTableDialog();await more.click('保存する');
+ const saved=more.get('data.savedTables');
+ more.eval("schedule().adjustments={b:{7:'off'}};schedule().workSignature=inputData().signature;delete schedule().meta;render();tableCheck={identity:tableCheckIdentity(),status:'failed',message:'確認の通信切れ'}");
+ more.ctx.storeAdjustment('a',1,'late');
+ await more.ctx.runAdjustment();
+ assert(!more.calls.at(-1).allowWider);
+ assert(body['dialog-body'].text.includes('架空B　残業の最短間隔：9日 → 3日'));
+ assert(body['dialog-body'].all('details').some(node=>node.text.includes('架空B　残業の最長空白：14日 → 23日')));
+ assert(!body['dialog-body'].text.includes('悪化はありません'));
+ assert(!body['dialog-body'].text.includes('別案の変更を見る'));
+ await more.click('採用せず指定に戻る');
+ const box=body['dialog-body'].all('input').at(-1);assert.equal(box.checked,false);box.checked=true;
+ const before=more.get('schedule()');
+ await more.click('この指定で調整する');await new Promise(setImmediate);
+ assert.equal(more.calls.at(-1).allowWider,true);
+ assert(body['dialog-body'].text.includes('2人・1日・2マス → 2人・2日・4マス'));
+ await more.click('別案の変更を見る');assert(!body['dialog-body'].text.includes('最少'));
+ await more.click('変更を抑えた案に戻る');assert(body['dialog-body'].text.includes('最少'));
+ await more.click('別案の変更を見る');assert.deepEqual(more.get('schedule()'),before);
+ await more.click('この別案を採用する');
+ assert.equal(more.calls.length,2);assert.equal(more.get('metadata().adjustment.minimumChangesProven'),false);
+ assert.equal(reopen(more).get('schedule().assignments.a[2]'),'early');
+ const accepted=more.get('schedule()'),input=more.values.get('koukyu_v4_data'),write=more.ctx.localStorage.setItem;
+ more.ctx.localStorage.setItem=(k,v)=>{if(k==='koukyu_v4_work')throw Error('quota');write(k,v);};
+ await more.click('調整前に戻す','view');
+ assert.deepEqual(more.get('schedule()'),accepted);assert.equal(more.values.get('koukyu_v4_data'),input);
+ more.ctx.localStorage.setItem=write;await more.click('調整前に戻す','view');
+ assert.deepEqual(more.get('schedule()'),before);assert.deepEqual(more.get('data.savedTables'),saved);
+ assert.equal(more.get('tableCheck.message'),'確認の通信切れ');
+ assert.equal(reopen(more).get('schedule().adjustments.b[7]'),'off');
+ assert.equal(reopen(more).get('schedule().adjustmentDraft.a[1]'),'late');
+ assert(!more.nodes.view.text.includes('調整前に戻す'));
+ // 未完の別案は見せず、検査済みの本案を残す。次の編集後は取り消さない。
+ const partial=setup({response:()=>{const r=options();delete r.alternative.assignments.s1[31];return r;}});
+ partial.ctx.storeAdjustment('a',1,'late');await partial.ctx.runAdjustment(15,true);
+ assert(!partial.nodes['dialog-body'].text.includes('別案の変更を見る'));
+ await partial.click('この候補を採用する');
+ partial.ctx.storeAdjustment('a',2,'off');partial.ctx.undoAdjustment();
+ assert.equal(partial.get('schedule().adjustments.a[1]'),'late');
+ assert.equal(partial.get('schedule().adjustmentDraft.a[2]'),'off');
+ // 採用前に送った検査を、取消後の元表に流用しない。
+ let reply;
+ const delayed=setup({response:p=>p.action==='validate'?new Promise(resolve=>reply=resolve):response(p)});
+ delayed.eval("delete schedule().meta;render()");delayed.ctx.storeAdjustment('a',1,'late');
+ const checking=delayed.ctx.validateCurrent();await new Promise(setImmediate);
+ await delayed.ctx.runAdjustment();await delayed.click('この候補を採用する');
+ await delayed.click('調整前に戻す','view');reply({status:'VALID'});await checking;
+ assert.equal(delayed.get('metadata()'),null);assert.equal(delayed.get('tableCheck'),null);
+ assert(delayed.nodes.view.text.includes('もう一度確認する'));
+ // 日付越えでの別案採用、別タブの更新後の取消は拒否。
+ const late=setup({response:options});late.ctx.storeAdjustment('a',1,'late');await late.ctx.runAdjustment(15,true);
+ await late.click('別案の変更を見る');
+ late.eval('Date=class extends Date{constructor(){super(2026,9,7)}}');
+ await late.click('この別案を採用する');assert.deepEqual(late.get('schedule().assignments'),rows);
+ const other=setup({response:options});other.ctx.storeAdjustment('a',1,'late');await other.ctx.runAdjustment();
+ await other.click('この候補を採用する');
+ other.values.set('koukyu_v4_work','another tab');await other.click('調整前に戻す','view');
+ assert.equal(other.values.get('koukyu_v4_work'),'another tab');
+ assert.equal(other.get('schedule().adjustments.a[1]'),'late');
  console.log('adjustment UI passed: preview, decline, accept, reload, backup, repeated targets, failed save, stale candidate, errors and cancel');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

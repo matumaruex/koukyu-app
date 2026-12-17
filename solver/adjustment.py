@@ -12,8 +12,9 @@ from .rest_streak import LIMIT as REST_LIMIT
 from .night_distribution import report as night_report
 from .night_preferences import report as preference_report
 from .ab_distribution import penalty as ab_penalty
+from .adjustment_impact import personal_changes, refine
 
-POLICY = 'minimum-changes-2'
+POLICY = 'minimum-changes-3'
 
 
 def balance(p, rows, preferences=None):
@@ -175,9 +176,25 @@ def adjust(payload, *, _deadline=None):
         from .engine import solve
         result = solve(raw, seconds=max(.000001, deadline - time.monotonic()), seed=seed,
                        optimize=False, _deadline=deadline, _repair_reference=before, _repair_policy=policy)
-        result['seconds'] = round(time.monotonic() - started, 3)
-        result['adjustmentPolicy'] = POLICY
-        result['preservedOvertimeCounts'] = bool(p['overtimeGapTiers'])
+        if result.get('assignments'):
+            # 最少マス数が同じ交換だけを本案にする。別案の許可は今回の操作に限る。
+            first = result['assignments']
+            result['personalChanges'] = personal_changes(p, before, first)
+            if result['minimumChangesProven'] and result['changeCount'] and not result['retainedExceptions']:
+                best, wider = refine(raw, normalize(raw), before, first, deadline, payload.get('allowWider') is True)
+                if best is not first:
+                    result.update(candidate_details(p, before, best))
+                    result['personalChanges'] = personal_changes(p, before, best)
+                if wider is not None:
+                    result['alternative'] = {
+                        **result, **candidate_details(p, before, wider),
+                        'status': 'FEASIBLE', 'minimumChangesProven': False,
+                        'personalChanges': personal_changes(p, before, wider),
+                        'vsMinimum': personal_changes(p, best, wider)}
+        elapsed = round(time.monotonic() - started, 3)
+        for item in (result, result.get('alternative')):
+            if item is not None:
+                item.update(seconds=elapsed, adjustmentPolicy=POLICY, preservedOvertimeCounts=bool(p['overtimeGapTiers']))
         return result
     except (ValueError, TypeError, KeyError) as exc:
         return {'status': 'INVALID_INPUT', 'errors': [str(exc)]}
@@ -216,13 +233,16 @@ def finish_model(model, p, x, raw, before, seconds, seed, deadline, limits, labe
             or any(affected_count(e, changed) for e in errors)
             or exception_counts(p, errors) - limits):
         return {'status': 'VALIDATION_FAILED', 'validationErrors': errors}
+    return {**result, **candidate_details(p, before, rows), 'minimumChangesProven': status == cp_model.OPTIMAL,
+            'retainedExceptions': errors, 'balanceBefore': balance(p, before)}
+
+
+def candidate_details(p, before, rows):
     differences = [{'staff': sid, 'day': int(day), 'before': shift, 'after': rows[sid][day],
                     'specified': int(day) in p['adjustments'].get(sid, {})}
                    for sid, row in before.items() for day, shift in row.items() if shift != rows[sid][day]]
     # 検査済みの候補から明細と比較用件数を同時に求める。証明の対象は変更マス数だけ。
     preferences = preference_report(p, rows)
-    return {**result, 'assignments': rows, 'differences': differences, 'changeCount': len(differences),
-            'minimumChangesProven': status == cp_model.OPTIMAL,
-            'retainedExceptions': errors, 'nightRestPreferences': preferences,
-            'balanceBefore': balance(p, before),
+    return {'assignments': rows, 'differences': differences, 'changeCount': len(differences),
+            'nightRestPreferences': preferences,
             'balanceAfter': balance(p, rows, preferences)}

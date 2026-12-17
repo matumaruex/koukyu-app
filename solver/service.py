@@ -1,5 +1,6 @@
 """ローカル・公開環境で同じ入力検査を通す。個人名や表をログに記録しない。"""
 import time
+from . import overtime_retry
 from .period_balance import severe_staff
 from .engine import SEARCH_WORKERS, solve
 from .input_data import OVERTIME_MONTHLY_LIMIT, normalize, overtime_profile
@@ -94,6 +95,10 @@ def dispatch(payload, *, _deadline=None):
     if _deadline is not None:
         rule['_deadline'] = _deadline
     initial = payload.get('initialAssignments')
+    new_creation = (raw.get('firstUnsharedRoster') is True and quality_first
+                    and allow_shortfall and not allow_night_shortfall
+                    and initial is None and resume is None and not payload.get('improvementPass')
+                    and not any(p['adjustments'].values()) and 'plannedOvertime' not in raw)
     planned = None
     requested_seconds = seconds
     started = time.monotonic()
@@ -168,7 +173,19 @@ def dispatch(payload, *, _deadline=None):
     elif 'periodPreferenceReference' in raw:
         raw = {key: value for key, value in raw.items() if key != 'periodPreferenceReference'}
         p.pop('periodPreferenceReference', None)
+    if new_creation and planned is not None:
+        rule['_new_creation'] = True
+        if len(set(planned.values())) > 1:
+            rule['_pause_after_conditions'] = lambda rows: overtime_retry.alternatives(p, planned, validate(raw, rows))
     result = solve(raw, seconds=seconds, seed=seed, initial_assignments=initial, allow_staffing_shortfall=allow_shortfall, allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions, **rule)
+    if '_pause_after_conditions' in rule and result.get('status') == 'DRAFT' and result.get('daytimeShortfallTotal'):
+        # 別配分では前の表・探索段階・下限・証明を一切渡さず、条件から計算し直す。
+        def solve_plan(trial, budget):
+            return solve(trial, seconds=budget, seed=seed, quality_first=True,
+                         allow_staffing_shortfall=True, allow_rule_exceptions=allow_exceptions,
+                         _workers=rule['_workers'], _new_creation=rule['_new_creation'],
+                         _deadline=min(deadline, time.monotonic() + budget))
+        result, planned = overtime_retry.retry(p, raw, result, deadline, solve_plan)
     if rule.get('improvement_pass') and payload.get('compareInitial') is True and payload.get('initialAssignments') and result.get('status') != 'INVALID_INPUT':
         rows = payload['initialAssignments']
         result['initialRank'] = initial_rank(raw, p, rows)
