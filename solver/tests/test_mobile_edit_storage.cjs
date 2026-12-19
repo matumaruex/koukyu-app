@@ -24,7 +24,8 @@ function selectEdit(h,shift,fixed,landscape=false){
  const selected=()=>body.all('button').filter(b=>b.attributes['aria-pressed']==='true').map(b=>b.value);
  assert.deepEqual(selected(),[state(h)[0]]);
  assert.equal(body.all('select').length,0);
- assert(!body.all('button').some(b=>['clear','part','overtime'].includes(b.value)));
+ assert(!body.all('button').some(b=>['clear','part'].includes(b.value)));
+ assert(body.all('button').some(b=>b.value==='overtime'&&b.attributes['data-exception']==='true'));
  const before=state(h);
  body.all('button').find(b=>b.value===shift).click();
  assert.deepEqual(selected(),[shift]);
@@ -39,7 +40,7 @@ function fail(h,key){
 }
 (async()=>{
  for(const key of [INPUT,WORK])for(const [shift,fixed,landscape] of [
-  ['late',false,false],['early',false,false],['night',true,true],['late',true,true]
+  ['late',false,false],['early',false,false],['night',true,true],['late',true,true],['overtime',false,true]
  ]){
   let complete;
   const h=setup(()=>new Promise(resolve=>{complete=resolve;}));
@@ -62,6 +63,7 @@ function fail(h,key){
   assert.deepEqual(after.get('data.savedTables'),before.savedTables);
   assert.deepEqual(after.get('schedule().workSnapshot.schedule.assignments'),after.get('schedule().assignments'));
   assert.deepEqual(after.get('schedule().workSnapshot.schedule.locked'),after.get('schedule().locked'));
+  if(shift==='overtime')assert.deepEqual(after.get('schedule().manualOverrides'),{a:{1:'overtime'}});
   if(shift==='night')assert.deepEqual(after.get('[schedule().assignments.a[2],schedule().assignments.a[3]]'),['nightOff','off']);
  }
  // 先の編集の検査中に別の保存が失敗しても、元表への検査応答は有効。

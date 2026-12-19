@@ -16,7 +16,7 @@ const RosterStorage=(()=>{
   }
   function clearResult(schedule){
     schedule.assignments={};
-    for(const field of ['workSnapshot','meta','previous','workSignature','adjustmentOrigin','nightGapSpacing','retryLong','selectedQuota','autoDetails','autoReason','autoReferenceActualOff','creationMode'])delete schedule[field];
+    for(const field of ['workSnapshot','manualOverrides','meta','previous','workSignature','adjustmentOrigin','nightGapSpacing','retryLong','selectedQuota','autoDetails','autoReason','autoReferenceActualOff','creationMode'])delete schedule[field];
   }
   function persisted(data){
     const out=copy(data);out.schemaVersion=4;out.savedTables??=[];
@@ -43,6 +43,19 @@ const RosterStorage=(()=>{
       ids.add(record.id);periodParts(record.period);
       if(record.creationMode!==undefined&&record.creationMode!=='normal')throw Error('保存した表の作成方式を確認してください。');
       const checked=validate(copy({staff:record.staff,preferences:record.preferences,schedules:{[record.period]:record.schedule}}));
+      const {assignments,manualOverrides}=checked.schedules[record.period];
+      if(manualOverrides!==undefined){
+        const fail=()=>{throw Error('手直しの例外を確認してください。');};
+        const [year,month]=periodParts(record.period),days=new Date(Date.UTC(year,month,0)).getUTCDate();
+        if(!manualOverrides||typeof manualOverrides!=='object'||Array.isArray(manualOverrides))fail();
+        for(const [id,row] of Object.entries(manualOverrides)){
+          if(!row||typeof row!=='object'||Array.isArray(row)||!checked.staff.some(st=>st.id===id))fail();
+          for(const [day,shift] of Object.entries(row)){
+            if(!/^[1-9]\d?$/.test(day)||Number(day)>days||!['early','late','overtime','night'].includes(shift)||
+              assignments[id]?.[day]!==shift)fail();
+          }
+        }
+      }
       if(!hasTable(checked.schedules[record.period]))throw Error('保存した表の勤務を確認してください。');
       return {...copy(record),staff:snapshotStaff(checked.staff,true),preferences:checked.preferences,schedule:checked.schedules[record.period]};
     });
@@ -122,7 +135,10 @@ const RosterStorage=(()=>{
       }
       schedule.assignments=w.assignments;
       schedule.workSignature=w.workSignature;
-      if(snapshot)schedule.workSnapshot=snapshot;
+      if(snapshot){
+        schedule.workSnapshot=snapshot;
+        if(snapshot.schedule.manualOverrides)schedule.manualOverrides=copy(snapshot.schedule.manualOverrides);
+      }
       if(w.meta)schedule.meta=w.meta;
       if(typeof w.adjustmentOrigin==='string')schedule.adjustmentOrigin=w.adjustmentOrigin;
       if(w.nightGapSpacing===false)schedule.nightGapSpacing=false;
