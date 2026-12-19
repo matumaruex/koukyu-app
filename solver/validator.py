@@ -110,13 +110,15 @@ def validate(raw, assignments):
                 if st['type'] != 'part' and shift == 'part':
                     fail('eligibility', sid, day, 'Full-time staff may not work P.')
                     errors[-1].update(actual=shift)
-                if st['type'] != 'part' and ((st['dayShiftType'] == 'early' and shift == 'late')
+                requested = p['shiftRequests'].get(sid, {}).get(day)
+                override = p['requestOverrides'] and st['type'] != 'part' and requested == shift
+                if not override and st['type'] != 'part' and ((st['dayShiftType'] == 'early' and shift == 'late')
                                              or (st['dayShiftType'] == 'late' and shift == 'early')):
                     fail('day_shift_eligibility', sid, day)
                     errors[-1].update(allowed=st['dayShiftType'], actual=shift)
-                if shift == 'night' and (night_type == 'none' or st['type'] == 'part' or (night_type == 'weekday' and dt.weekday() in (4, 5, 6))):
+                if shift == 'night' and not override and (night_type == 'none' or st['type'] == 'part' or (night_type == 'weekday' and dt.weekday() in (4, 5, 6))):
                     fail('night_eligibility', sid, day)
-                if shift == 'overtime' and (not st['canOvertime'] or st['type'] == 'part'):
+                if shift == 'overtime' and not override and (not st['canOvertime'] or st['type'] == 'part'):
                     fail('overtime_eligibility', sid, day)
                 if shift == 'overtime' and all_days[i - 1] == 'overtime':
                     fail('adjacent_overtime', sid, day)
@@ -130,7 +132,6 @@ def validate(raw, assignments):
                 if shift in p['excludedShifts'].get(sid, {}).get(day, ()):
                     fail('excluded_shift', sid, day, '除外希望の勤務が入っています。')
                     errors[-1].update(actual=shift)
-                requested = p['shiftRequests'].get(sid, {}).get(day)
                 if requested is not None and shift != requested:
                     fail('shift_request', sid, day)
                     errors[-1].update(requested=requested, actual=shift)

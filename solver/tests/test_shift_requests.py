@@ -82,7 +82,7 @@ class ShiftRequestTests(unittest.TestCase):
                     self.assertEqual(r['status'], 'INFEASIBLE')
                     self.assertNotIn('assignments', r)
 
-    def test_eligibility_cannot_be_overridden_by_a_wish(self):
+    def test_legacy_input_without_request_overrides_keeps_eligibility(self):
         for config, wish in [({'nightShiftType': 'none'}, 'night'),
                              ({'canOvertime': False}, 'overtime'),
                              ({'nightShiftType': 'weekday'}, 'night'),

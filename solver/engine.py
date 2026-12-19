@@ -382,6 +382,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         ot_profile = overtime_profile(p, st)
         ot_label = label + f'のA残は月{ot_profile["cap"]}回以内・連日不可'
         nt = st['nightShiftType']
+        overrides = p['shiftRequests'].get(sid, {}) if p['requestOverrides'] and st['type'] != 'part' else {}
+        count_cycles = cycle_eligible(p, st)
         limit = st['maxConsecutive'] or 3
         extensions = []
         repair_over = []
@@ -408,9 +410,13 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     allowed.remove('late')
                 elif st['dayShiftType'] == 'late':
                     allowed.remove('early')
-                if flexible or limits[sid, 'day_shift_eligibility']:
-                    # 逆の日勤は入れられるが、1日ごとに中間ルールの違反として数える。
-                    opposite = 'late' if st['dayShiftType'] == 'early' else 'early'
+                # 希望した勤務だけ許可する。逆の日勤の自動緩和とは別に扱う。
+                override = overrides.get(d + 1)
+                if override in ('early', 'late', 'night', 'overtime'):
+                    allowed.add(override)
+                opposite = 'late' if st['dayShiftType'] == 'early' else 'early'
+                if (flexible or limits[sid, 'day_shift_eligibility']) and override != opposite:
+                    # 希望した日以外の逆の日勤は中間ルールの違反として数える。
                     allowed.add(opposite)
                     rule_violations.append(x[sid, d, opposite])
                     repair_opposite.append(x[sid, d, opposite])
@@ -423,7 +429,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             required(x[sid, d, 'nightOff'] == value(sid, d - 1, 'night'), sid + '_night_link', label + 'の夜勤翌日は明け（期間境界を含む）')
             required(x[sid, d, 'off'] >= value(sid, d - 1, 'nightOff'), sid + '_night_rest', label + 'の夜勤明け翌日は必ず公休（期間境界を含む）')
             required(x[sid, d, 'overtime'] + value(sid, d - 1, 'overtime') <= 1, sid + '_ot', ot_label)
-            if p['overtimeCycleLimit'] and cycle_eligible(st):
+            if p['overtimeCycleLimit'] and count_cycles:
                 if d == 0:
                     # seen：このサイクルに既にA残がある（希望・固定・前期の実績も数える）。
                     seen = carry_in(p, sid)
@@ -617,6 +623,14 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         if sid in _minimum_four:
             # 新規作成の仮配分だけ。残業希望などで避けられない中1日を成立させる下限。
             required(ot >= 4, sid + '_ot_minimum_four', label + 'の中1日の残業には月4回以上が必要')
+        if count_cycles and not st['canOvertime']:
+            # 例外の残業は全体の合計・間隔に含め、配分と公平性の比較から外す。
+            overtime_totals.append(ot)
+            if p['overtimeGapTiers']:
+                count = sum(v == 'overtime' for v in overrides.values())
+                flags = [x[sid, d, 'overtime'] for d in range(n)]
+                overtime_spacing.gap_terms(model, p['history'][sid], flags, count,
+                    lambda expr, key, detail: required(expr, sid + '_ot_' + key, label + 'の' + detail))
         if p['overtimeGapTiers'] and st['canOvertime'] and st['type'] != 'part':
             target = p.get('plannedOvertime', {}).get(sid, st.get('overtimeExact'))
             if type(target) is not int or not 0 <= target <= 6:
@@ -1547,7 +1561,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     if p['overtimeGapTiers']:
         # 配置探索は職員別の回数を固定している。探索段階の証明を別配分に広げない。
         allocation['fixedOvertimeDistribution'] = True
-        lower = fixed_total_lower_bound(p, ot_scales, ot_total)
+        lower = fixed_total_lower_bound(p, ot_scales, sum(ot_counts.values()))
         reached = allocation['overtimeBalance'] == lower
         result['overtimeFairness'].update(
             fixedDistributionMinimumProven=spread_proven,
@@ -1570,8 +1584,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     night_counts = {st['id']: sum(v == 'night' for v in assignments[st['id']].values())
                     for st in p['staff'] if st['type'] != 'part' and st['nightShiftType'] != 'none'}
     if night_counts:
-        filled = sum(night_counts.values())
-        ideal_spread = int(filled % len(night_counts) != 0)
+        # 配置済み日数には希望の例外夜勤も含める。比較するのは通常の配分対象者だけ。
+        filled = sum(shift == 'night' for row in assignments.values() for shift in row.values())
+        ideal_spread = int(sum(night_counts.values()) % len(night_counts) != 0)
         spread = max(night_counts.values()) - min(night_counts.values())
         proven = balance_nights and (priority_proven or spread == ideal_spread)
         result['nightFairness'] = {'byStaff': night_counts, 'spread': spread,

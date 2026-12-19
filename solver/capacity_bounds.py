@@ -22,6 +22,9 @@ def domains(p, st, day):
         if st['nightShiftType'] == 'all' or (st['nightShiftType'] == 'weekday' and dt.weekday() < 4):
             allowed.add('night')
     wishes = p['shiftRequests'].get(sid, {})
+    overrides = wishes if p.get('requestOverrides') and st['type'] != 'part' else {}
+    if overrides.get(day) in ('early', 'late', 'overtime', 'night'):
+        allowed.add(overrides[day])
     locked = p['locked'].get(sid, {})
     def fixed(d):
         if d <= 0:
@@ -38,7 +41,7 @@ def domains(p, st, day):
         allowed &= {value}
     if day == 1 and fixed(0) != 'night':
         allowed.discard('nightOff')
-    elif day > 1:
+    elif day > 1 and overrides.get(day - 1) != 'night':
         previous = p['start'] + timedelta(days=day - 2)
         if st['type'] == 'part' or st['nightShiftType'] == 'none' or (st['nightShiftType'] == 'weekday' and previous.weekday() >= 4):
             allowed.discard('nightOff')
@@ -116,7 +119,8 @@ def overtime_bound(raw, shortage, *, actual_off=None, bounds=None):
             capacity = max(sum(covers(st, k, CHECKPOINTS[j]) for j in pair) for k in ordinary)
             off = max(st['monthlyDaysOff'], len(set(p['requests'].get(sid, []))), (actual_off or {}).get(sid, 0))
             supply += (p['days'] - off) * capacity
-            if st['type'] != 'part' and st['canOvertime']:
+            if st['type'] != 'part' and (st['canOvertime'] or
+                    (p['requestOverrides'] and 'overtime' in p['shiftRequests'].get(sid, {}).values())):
                 gain = max(gain, sum(covers(st, 'overtime', CHECKPOINTS[j]) for j in pair) - capacity)
         deficit = max(0, demand - available_shortage - supply)
         if gain > 0:
