@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse
 from solver.service import dispatch
 
-APP_VERSION = '3.145'
+APP_VERSION = '3.146'
 API_VERSION = '3.103'  # 既存の version は互換性のため残す。
 
 

@@ -9,7 +9,7 @@ const said=h=>h.nodes.view.text.match(/作り直す前[^。]*。/)?.[0];
 (async()=>{
  // さらに改善する：押す前の表（残3回）と比べる。途中の通信の表とは比べない。
  let n=0;const improve=harness(raw,{response:async()=>(++n===1?reply(1,3,false):reply(1,1,true))});
- improve.eval("schedule().assignments={a:{'1':'overtime','3':'overtime','5':'overtime','2':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',signature:inputData().signature,allocation:{overtimeTotal:3,nightSpread:0}};render()");
+ improve.eval("schedule().assignments=fullMonth({a:{'1':'overtime','3':'overtime','5':'overtime','2':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',signature:inputData().signature,allocation:{overtimeTotal:3,nightSpread:0}};render()");
  await improve.ctx.generate('improve');
  assert.equal(improve.calls.length,2);assert.equal(said(improve),'作り直す前より残業が2回減りました。');
  // 新しく作る：作り直す前の表はないので比較を出さない（自動の続き計算でも）。
@@ -29,7 +29,7 @@ const said=h=>h.nodes.view.text.match(/作り直す前[^。]*。/)?.[0];
  const visible=e=>e.className==='print-only'?'':e.textContent+e.children.map(c=>typeof c==='object'&&c.children?visible(c):String(c)).join('');
  const count=h=>visible(h.nodes.view).split('希望休の初日は、夜勤→明け→希望休').length-1;
  const empty=harness(raw);empty.eval('render()');assert.equal(count(empty),1);
- const table=harness(raw);table.eval("schedule().assignments={a:{'1':'early','2':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature,allocation:{overtimeTotal:0,nightSpread:0}};render()");
+ const table=harness(raw);table.eval("schedule().assignments=fullMonth({a:{'1':'early','2':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature,allocation:{overtimeTotal:0,nightSpread:0}};render()");
  assert.equal(count(table),0);
  console.log('PASS: 作り直す前との比較（押す前の表が基準・新規では出さない）、読み込めないファイルの案内、中間ルールの説明、説明文を1回だけ');
 })().catch(e=>{console.error(e);process.exitCode=1;});

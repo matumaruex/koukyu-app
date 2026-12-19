@@ -7,7 +7,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  schedules:{'2026-10':{requests:{a:[7]},assignments:{},history:{a:Array(7).fill('off'),b:Array(7).fill('off')}}}};
 function start(response){
  const h=harness(null,{current:raw,response});
- h.eval("schedule().assignments={a:{'1':'early','7':'off'},b:{'1':'night','2':'nightOff','3':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature};render()");
+ h.eval("schedule().assignments=fullMonth({a:{'1':'early','7':'off'},b:{'1':'night','2':'nightOff','3':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature};render()");
  const shell=h.nodes.dialog;
  shell.className='';shell.classList={
   add(...names){shell.className=[...new Set([...shell.className.split(' ').filter(Boolean),...names])].join(' ');},
@@ -93,7 +93,7 @@ const body=h=>h.nodes['dialog-body'];
  await saved.click('文字を大きく');await saved.click('閉じる');
  assert.deepEqual(saved.get('data'),current);assert.deepEqual(saved.get('[state.year,state.month]'),period);assert.equal(saved.calls.length,0);
  // 説明を省いても、注意は残す。
- const warning=start();warning.eval("schedule().meta={status:'DRAFT',signature:inputData().signature,ruleExceptions:[{code:'consecutive',staff:'s0',day:4,actual:4,limit:3}],historyVerification:{issues:[{staff:'s0',provided:5,required:6,reasons:['consecutive']}]},nightRestPreferences:{rule:'night-request-gap-1',unmet:[{staff:'s0',day:7}]}};render()");
+ const warning=start();warning.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'DRAFT',signature:inputData().signature,ruleExceptions:[{code:'consecutive',staff:'s0',day:4,actual:4,limit:3}],historyVerification:{issues:[{staff:'s0',provided:5,required:6,reasons:['consecutive']}]},nightRestPreferences:{rule:'night-request-gap-1',unmet:[{staff:'s0',day:7}]}};render()");
  open(warning);for(const text of ['人数不足','勤務条件の例外：1件','前期をまたぐ条件の確認が未完了','夜勤後にできなかった希望休','作成時の職員A'])assert(body(warning).text.includes(text),text);
  assert(!body(warning).text.includes('記号・ルール'));
  const warned=warning.get('data'),warnedStorage=[...warning.values],dialog=body(warning),table=dialog.all('table')[0],rows=table.all('tr').map(r=>r.children.map(c=>c.text)),panel=dialog.all('section')[0],toggle=dialog.all('button').find(b=>b.text==='不足');
@@ -108,15 +108,15 @@ const body=h=>h.nodes['dialog-body'];
  assert.equal(dialog.all('table')[0],table);assert.deepEqual(table.all('tr').map(r=>r.children.map(c=>c.text)),rows);await warning.click('閉じる');
  assert.deepEqual(warning.get('data'),warned);assert.deepEqual([...warning.values],warnedStorage);assert.equal(warning.calls.length,0);
  // 例外の種類・名前・日付・上限を省かず、8件超でも注意内で全件を読める。
- const detail=start();detail.eval("schedule().meta={status:'VALID',signature:inputData().signature,optimizationPolicy:OPTIMIZATION_POLICY,ruleExceptions:[{code:'consecutive',staff:'s0',day:4,actual:4,limit:3},{code:'consecutive_plus_one',staff:'s1',actual:2},{code:'day_shift_eligibility',staff:'s0',day:5,allowed:'early',actual:'late'},{code:'night_remainder',staff:'s1',actual:6,fair:5,priority:false},{code:'no_consecutive_rest',staff:'s0',start:7,end:8},{code:'rest_balance',high:3,low:1,counts:{s0:3,s1:1}},{code:'isolated_work',staff:'s0',day:10,workDay:10},{code:'rest_streak',staff:'s1',day:15,start:12,end:15,count:1},{code:'consecutive',staff:'s1',day:31,actual:5,limit:3}]};render()");
+ const detail=start();detail.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature,optimizationPolicy:OPTIMIZATION_POLICY,ruleExceptions:[{code:'consecutive',staff:'s0',day:4,actual:4,limit:3},{code:'consecutive_plus_one',staff:'s1',actual:2},{code:'day_shift_eligibility',staff:'s0',day:5,allowed:'early',actual:'late'},{code:'night_remainder',staff:'s1',actual:6,fair:5,priority:false},{code:'no_consecutive_rest',staff:'s0',start:7,end:8},{code:'rest_balance',high:3,low:1,counts:{s0:3,s1:1}},{code:'isolated_work',staff:'s0',day:10,workDay:10},{code:'rest_streak',staff:'s1',day:15,start:12,end:15,count:1},{code:'consecutive',staff:'s1',day:31,actual:5,limit:3}]};render()");
  const detailData=detail.get('data'),detailStored=[...detail.values];open(detail);await detail.click('注意1件');const dp=body(detail).all('section')[0];
  for(const text of ['勤務条件の例外：9件','4連勤目（上限3日）','上限＋1日の連勤が2回','Aのみ（早出）の設定ですが「B（遅出）','夜勤6回','連休なしの設定','連休の回数の差が2回','1日だけの出勤','4連休（3日まで','11月15日（日）：5連勤目'])assert(dp.text.includes(text),text);
  assert.equal(dp.all('li').length,9);assert.equal(dp.all('details').length,0);await detail.click('閉じる');assert.deepEqual(detail.get('data'),detailData);assert.deepEqual([...detail.values],detailStored);assert.equal(detail.calls.length,0);
  // 保存時の名前と期間で詳細を作り、後の入力変更を混ぜない。
  detail.eval("data.savedTables.push(RosterStorage.capture(data,key(),'注意確認','notice-saved'));data.staff[0].name='変更後';data.staff[0].monthlyDaysOff=10;render()");open(detail);await detail.click('注意2件');assert(body(detail).all('section')[0].text.includes('作成時の職員A 10月19日'));assert(!body(detail).all('section')[0].text.includes('変更後'));await detail.click('閉じる');
  // 人数不足と必須違反も、見出しに続いて該当日と内容を示す。
- const shortages=start();shortages.eval("schedule().meta={status:'DRAFT',signature:inputData().signature,boundaryComplete:true,unmetConditions:[{code:'coverage',day:1,time:420,actual:1,required:4}]};render()");open(shortages);await shortages.click('不足');assert(body(shortages).all('section')[0].text.includes('10月16日（金） 朝7:00：1人／必要4人（3人不足）'));await shortages.click('閉じる');
- const invalid=start();invalid.eval("schedule().meta={status:'INVALID',signature:inputData().signature,validationErrors:[{code:'shift_request',staff:'s0',day:4,requested:'early',actual:'late'}]};render()");open(invalid);await invalid.click('要修正');for(const text of ['作成時の職員A','10月19日（月）','希望は「A（早出）','表は「B（遅出）'])assert(body(invalid).all('section')[0].text.includes(text),text);await invalid.click('閉じる');
+ const shortages=start();shortages.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'DRAFT',signature:inputData().signature,boundaryComplete:true,unmetConditions:[{code:'coverage',day:1,time:420,actual:1,required:4}]};render()");open(shortages);await shortages.click('不足');assert(body(shortages).all('section')[0].text.includes('10月16日（金） 朝7:00：1人／必要4人（3人不足）'));await shortages.click('閉じる');
+ const invalid=start();invalid.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'INVALID',signature:inputData().signature,validationErrors:[{code:'shift_request',staff:'s0',day:4,requested:'early',actual:'late'}]};render()");open(invalid);await invalid.click('要修正');for(const text of ['作成時の職員A','10月19日（月）','希望は「A（早出）','表は「B（遅出）'])assert(body(invalid).all('section')[0].text.includes(text),text);await invalid.click('閉じる');
  // 希望休の注意が長くても見出しは件数だけ、一覧は全日付を保持する。
  const many=start();many.eval("schedule().meta.nightRestPreferences={rule:'night-request-gap-1',unmet:Array.from({length:31},(_,i)=>({staff:'s0',day:i+1}))};render()");const manyData=many.get('data');open(many);
  await many.click('注意1件');const manyPanel=body(many).all('section')[0];assert(manyPanel.text.includes('10月16日'));assert(manyPanel.text.includes('11月15日'));assert(!body(many).children[0].text.includes('夜勤後にできなかった希望休'));await many.click('注意を閉じる');await many.click('閉じる');assert.deepEqual(many.get('data'),manyData);assert.equal(many.calls.length,0);
@@ -137,7 +137,7 @@ const body=h=>h.nodes['dialog-body'];
  // 28〜31日でも全日付・全職員・集計列を省かない。
  for(const [year,month,n]of [[2026,2,28],[2028,2,29],[2026,9,30],[2026,10,31]]){
   const days=start();days.ctx.testYear=year;days.ctx.testMonth=month;
-  days.eval("state.year=testYear;state.month=testMonth;schedule().assignments=Object.fromEntries(data.staff.map(st=>[st.id,Object.fromEntries(Array.from({length:days()},(_,i)=>[String(i+1),i%2?'early':'off']))]));schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',signature:inputData().signature};render()");
+  days.eval("state.year=testYear;state.month=testMonth;schedule().assignments=Object.fromEntries(data.staff.map(st=>[st.id,Object.fromEntries(Array.from({length:days()},(_,i)=>[String(i+1),i%2?'early':'off']))]));schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature};render()");
   const all=days.nodes.view.all('table')[0].all('tr').map(r=>r.children.map(c=>c.text));open(days);
   const viewed=body(days).all('table')[0].all('tr');assert.equal(viewed[0].children.length,n+6);assert.deepEqual(viewed.slice(2).map(r=>r.children.map(c=>c.text)),all.slice(2));
   assert.equal(viewed[0].children[0].text,'職員');assert.equal(viewed[0].children.slice(1,-5).length,n);assert.deepEqual(viewed[0].children.slice(-5).map(c=>c.text),['休','残','夜','A','B']);

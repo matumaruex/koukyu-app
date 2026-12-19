@@ -31,7 +31,7 @@ const label=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.include
 
  // 手直し後の確認：例外だけなら表として使え、人数不足もあれば不足あり、それ以外は条件違反。
  const check=async errors=>{const v=harness(raw,{response:async()=>({status:'INVALID',validationErrors:errors,boundaryComplete:true})});
-  v.eval("schedule().assignments={a:{'1':'early'},b:{'1':'off'}};schedule().workSignature=inputData().signature;");await v.ctx.validateCurrent();return v;};
+  v.eval("schedule().assignments=fullMonth({a:{'1':'early'},b:{'1':'off'}},days());schedule().workSignature=inputData().signature;");await v.ctx.validateCurrent();return v;};
  let v=await check([consecutive]);assert.equal(v.get('schedule().meta.status'),'VALID');assert.equal(v.get('schedule().meta.ruleExceptions.length'),1);assert.equal(v.get('ready()'),true);
  const unconfirmed='この表には勤務条件の例外があります。避けられるかは未確認です。';
  assert(v.nodes.view.text.includes(unconfirmed));v.ctx.openLandscapeTable();assert(v.nodes['dialog-body'].text.includes(unconfirmed));
@@ -44,7 +44,7 @@ const label=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.include
  // 旧表のフルタイム職員に残ったPは、時刻設定が残っていても人数から除外する。
  const badP=harness(raw,{response:async()=>({status:'INVALID',boundaryComplete:true,validationErrors:[
   {code:'eligibility',staff:'s0',day:1,actual:'part'},{code:'coverage',day:1,time:420,actual:0,required:1}]})});
- badP.eval("Object.assign(data.staff[0],{startTime:'06:00',endTime:'19:00'});schedule().assignments={a:{1:'part'},b:{1:'off'}};schedule().workSignature=inputData().signature");
+ badP.eval("Object.assign(data.staff[0],{startTime:'06:00',endTime:'19:00'});schedule().assignments=fullMonth({a:{1:'part'},b:{1:'off'}},days());schedule().workSignature=inputData().signature");
  assert.deepEqual(badP.get('countsAt(1)'),[0,0,0]);
  await badP.ctx.validateCurrent();
  assert.equal(badP.get('schedule().meta.status'),'INVALID');
@@ -55,7 +55,7 @@ const label=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.include
  assert.deepEqual(badP.get('countsAt(1)'),[0,1,0]);
  const flexRaw={...raw,staff:[{...staff[0],dayShiftType:'early',dayShiftFlexible:true},staff[1]]};
  const f=harness(flexRaw,{response:async()=>({status:'INVALID',validationErrors:[{code:'day_shift_eligibility',staff:'s0',day:1,allowed:'early',actual:'late'}],boundaryComplete:true})});
- f.eval("schedule().assignments={a:{'1':'late'},b:{'1':'off'}};schedule().workSignature=inputData().signature;");await f.ctx.validateCurrent();
+ f.eval("schedule().assignments=fullMonth({a:{'1':'late'},b:{'1':'off'}},days());schedule().workSignature=inputData().signature;");await f.ctx.validateCurrent();
  assert.equal(f.get('schedule().meta.status'),'VALID');assert(f.nodes.view.text.includes('Aのみ（早出）の設定ですが「B（遅出）」'));
  console.log('PASS: 逆の日勤の設定と送信、例外の一覧・点線枠・最少表示、手直し後の例外/不足/違反の判定、夜勤0人は違反');
 })().catch(e=>{console.error(e);process.exitCode=1;});

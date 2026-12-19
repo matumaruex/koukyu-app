@@ -21,7 +21,7 @@ function harness(raw,options={}){
  // 作業中の表など、ほかの保存キーを読み込み前に置く。
  for(const[k,v]of Object.entries(options.stored||{}))values.set(k,v);
  const nav=[...fs.readFileSync(path.join(__dirname,'../../public/index.html'),'utf8').matchAll(/data-tab="([^"]+)"/g)].map(([,tab])=>{const e=new Element('button');e.dataset.tab=tab;return e;});
- const ctx={console,Date:Clock,Math,JSON,Set,Map,AbortController,File,URL,crypto:require('node:crypto').webcrypto,
+ const ctx={fullMonth,console,Date:Clock,Math,JSON,Set,Map,AbortController,File,URL,crypto:require('node:crypto').webcrypto,
   navigator:{storage:{persist:async()=>true}},window:{print(){}},confirm:message=>{confirmations.push(message);return true;},
   document:{getElementById:id=>nodes[id]??=new Element(),createElement:tag=>{const e=new Element(tag);all.push(e);return e;},querySelector:()=>period,querySelectorAll:selector=>selector==='[data-tab]'?nav:all.filter(e=>['BUTTON','INPUT','SELECT'].includes(e.tagName))},
   localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>{if(options.quota)throw Error('Quota');values.set(k,v);},removeItem:k=>values.delete(k)},

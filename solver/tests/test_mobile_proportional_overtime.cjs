@@ -18,7 +18,7 @@ assert(text.includes('残業（通し勤務ができる人）：4〜5回 ／ 差
 assert(text.includes('職員C：残2回（出勤できる日数13日・上限4回。比率で比べています）'));
 assert(text.includes('まだ確認できていません'));assert(!text.includes('これ以上均等にできない'));
 // 同じ表についての証明だけを使う（職員ごとの回数を照合）。
-h.eval("schedule().meta={status:'FEASIBLE',optimizationPolicy:OPTIMIZATION_POLICY,overtimeFairness:{total:11,spread:1,minimumSpreadProven:true,byStaff:{s0:5,s1:4,s2:2}}};");
+h.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',optimizationPolicy:OPTIMIZATION_POLICY,overtimeFairness:{total:11,spread:1,minimumSpreadProven:true,byStaff:{s0:5,s1:4,s2:2}}};");
 assert(h.eval('allocationSummary()').text.includes('出勤できる日数の比率で比べて'));
 h.eval("schedule().meta.overtimeFairness.byStaff={s0:4,s1:5,s2:2};");
 assert(h.eval('allocationSummary()').text.includes('まだ確認できていません'));

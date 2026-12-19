@@ -69,7 +69,7 @@ const storedTables=h=>({current:JSON.parse(h.values.get(dataKey)),stored:{[workK
   const table=savedWork.schedules[period];
   delete table.workSnapshot;
   table.workSignature=newSignature.replace('3.104',version).replace(',"nightGapSpacing":true','');
-  table.meta={status:'OPTIMAL',optimizationPolicy:'quality-first-26',signature:table.workSignature,
+  table.meta={tableSignature:JSON.stringify(table.assignments),status:'OPTIMAL',optimizationPolicy:'quality-first-26',signature:table.workSignature,
    allocation:{minimumOvertimeProven:true}};
   options.stored[workKey]=JSON.stringify(savedWork);
   const old=harness(null,{...options,response:async()=>({status:'OPTIMAL',assignments:remoteRows(balanced),seconds:1})});

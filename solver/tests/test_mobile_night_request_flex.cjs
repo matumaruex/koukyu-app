@@ -5,7 +5,7 @@ const raw={staff:[{id:'a',name:'職員A',type:'full',nightShiftType:'all',monthl
  schedules:{'2026-10':{requests:{a:[6]},assignments:{},history:{a:Array(7).fill('off')}}},
  preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[0,0,0],maxReducedSundays:0}}};
 const h=harness(raw);
-h.eval("schedule().assignments={a:{'3':'night','4':'nightOff','5':'off','6':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',nightRestPreferences:{rule:'night-request-gap-1',requestedCount:1,metCount:1,unmet:[]}};render()");
+h.eval("schedule().assignments=fullMonth({a:{'3':'night','4':'nightOff','5':'off','6':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',nightRestPreferences:{rule:'night-request-gap-1',requestedCount:1,metCount:1,unmet:[]}};render()");
 assert(!h.nodes.view.text.includes('記号・ルールの説明'));assert(h.eval('nightPreferenceExplanation()').includes('どちらも同じ達成'));
 assert(!h.eval('monthTable(false)').text.includes('夜勤→明け→公休→希望休'));
 assert(!h.eval('nightPreferencePanel()').text.includes('できなかった'));

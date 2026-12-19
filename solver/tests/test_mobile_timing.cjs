@@ -31,7 +31,7 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
     if(n===3)progress=h.get('state.progressStage');
     return result(5-n,{done:n===3,stage:n===1?'conditions':'overtime'});
    }});
-   if(existing)h.eval("schedule().assignments={local:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE'};");
+   if(existing)h.eval("schedule().assignments=fullMonth({local:{'1':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE'};");
    const archives=h.get('data.savedTables');await h.ctx.generate(mode);
    const count=manual?3:4;assert.equal(h.calls.length,count);assert.equal(h.calls[0].adaptive,false);assert.equal(h.calls[0].qualityFirst,true);
    assert.equal(h.calls[0].allowStaffingShortfall,true);assert.equal(h.calls[0].allowNightShortfall,false);assert.equal(h.calls[0].allowRuleExceptions,true);
@@ -102,7 +102,7 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
   await h.ctx.generate();assert(!buttons(h).includes('さらに改善する'));
   h.eval("schedule().meta.optimizationPolicy='quality-first-7';render()");assert(buttons(h).includes('さらに改善する'));
  }
- const invalid=harness(raw);invalid.eval("schedule().assignments={local:{1:'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'INVALID',workflow:{done:true}};render()");assert(!buttons(invalid).includes('さらに改善する'));
+ const invalid=harness(raw);invalid.eval("schedule().assignments=fullMonth({local:{1:'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'INVALID',workflow:{done:true}};render()");assert(!buttons(invalid).includes('さらに改善する'));
  invalid.eval("schedule().meta.status='VALID';render()");assert(buttons(invalid).includes('さらに改善する'));
  // 作れないときは、理由調べの結果（外す希望）を名前と日付で出す。
  const impossible=harness(raw,{response:async()=>({status:'INFEASIBLE',seconds:.1,diagnosis:{status:'EXPLAINED',proven:true,missingNights:[],droppedWishes:[{kind:'request',staff:'s0',day:3,shift:'off'}]}})});
@@ -138,7 +138,7 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
  n=0;const worse=harness(raw,{response:async()=>result(n++?5:3,{done:n>2})});await worse.ctx.generate();
  assert.equal(worse.get('schedule().meta.allocation.overtimeTotal'),3);assert.equal(worse.calls[2].resume,undefined);
  n=0;const proof=harness(raw,{response:async()=>({...result(3,{done:n>0}),preferencePriorityProven:n++===0})});await proof.ctx.generate();assert.equal(proof.get('schedule().meta.preferencePriorityProven'),true);
- const previous=harness(raw,{response:async()=>{throw Error('offline');}});previous.eval("schedule().assignments={local:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',allocation:{overtimeTotal:2}};");await previous.ctx.generate('improve');assert.equal(previous.get('hasTable()'),true);assert.equal(previous.get('schedule().meta.allocation.overtimeTotal'),2);
+ const previous=harness(raw,{response:async()=>{throw Error('offline');}});previous.eval("schedule().assignments=fullMonth({local:{'1':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',allocation:{overtimeTotal:2}};");await previous.ctx.generate('improve');assert.equal(previous.get('hasTable()'),true);assert.equal(previous.get('schedule().meta.allocation.overtimeTotal'),2);
  let finish;const stale=harness(raw,{response:()=>new Promise(r=>{finish=r;})});const pending=stale.ctx.generate();await new Promise(setImmediate);stale.eval("schedule().requests.local=[2]");finish(result(3));await pending;assert.equal(stale.get('hasTable()'),false);assert.equal(stale.calls.length,1);
  console.log('PASS: 段階が終わるまで続きを自動計算（再開位置・最良の表を渡す）、各回の上限8分、途中経過、下限の表示、作れない理由、失敗/悪化/古い応答の保護');
 })().catch(e=>{console.error(e);process.exitCode=1;});

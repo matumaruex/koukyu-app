@@ -13,7 +13,7 @@ const normal=h=>h.nodes.view.children.find(e=>e.id==='roster-result').text;
 const print=h=>h.nodes.view.children.find(e=>e.className==='print-only').text;
 (async()=>{
  const h=harness(raw,{response:async()=>{throw Error('通信失敗');}});
- h.eval("schedule().assignments={a:{4:'early'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID'};render();editShift(activeStaff()[0],4)");
+ h.eval("schedule().assignments=fullMonth({a:{4:'early'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID'};render();editShift(activeStaff()[0],4)");
  h.nodes['dialog-body'].all('select')[0].value='overtime';
  await h.click('変更を反映');await tick();
  assert.equal(h.calls[0].action,'validate');

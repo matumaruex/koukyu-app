@@ -4,7 +4,7 @@ const {harness} = require('./mobile_harness.cjs');
 const staff = [{id: 's0', name: '職員甲', type: 'full', canOvertime: true}];
 const h = harness(null, {current: {staff, schedules: {'2026-10': {requests: {}, assignments: {}}}}});
 h.eval(`schedule().history = {s0: ['off','off','off','overtime','off']};
-       schedule().assignments = {s0: {1:'overtime',3:'overtime',14:'overtime',28:'overtime'}};
+       schedule().assignments = fullMonth({s0: {1:'overtime',3:'overtime',14:'overtime',28:'overtime'}},days());
        schedule().workSignature = inputData().signature; render()`);
 assert.equal(h.get('inputData().p.overtimeGapTiers'), true);
 const warning = h.eval('overtimeGapNotice()').text;
@@ -19,7 +19,7 @@ console.log('PASS: 月4回だけ中1日の日付を表示し前期末を含む')
 
 assert.equal(h.get('inputData().p.periodBalance'), true);
 assert.equal(h.get('inputData().p.periodPreferenceTrade'), true);
-h.eval(`schedule().meta={status:'FEASIBLE',signature:inputData().signature,
+h.eval(`schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',signature:inputData().signature,
   allocation:{periodPreferenceReference:7,periodSevereReference:4,periodSevereStaff:2},
   nightRestPreferences:{unmet:[{staff:'s0',day:1}]}}`);
 const explanation=h.eval('nightPreferencePanel()').text;
