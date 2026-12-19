@@ -1,5 +1,5 @@
 'use strict';
-const {fullMonth}=require('./mobile_harness.cjs');
+const {fullMonth,rankedResult}=require('./mobile_harness.cjs');
 // 3.47 QAで見つかった表示の修正：作り直す前との比較、読み込めないファイルの案内、中間ルールの説明、説明文の重複。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const raw={schemaVersion:4,savedTables:[],staff:[{id:'a',name:'職員A',type:'full',monthlyDaysOff:9,nightShiftType:'all',canOvertime:true}],schedules:{'2026-10':{requests:{},assignments:{},history:{}}},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[0,0,0],maxReducedSundays:0}}};
@@ -8,7 +8,11 @@ const reply=(ot,before,done)=>({status:'FEASIBLE',assignments:fullMonth(rows),se
 const said=h=>h.nodes.view.text.match(/作り直す前[^。]*。/)?.[0];
 (async()=>{
  // さらに改善する：押す前の表（残3回）と比べる。途中の通信の表とは比べない。
- let n=0;const improve=harness(raw,{response:async()=>(++n===1?reply(1,3,false):reply(1,1,true))});
+ let n=0;const improve=harness(raw,{response:async req=>{
+  const r=rankedResult(++n===1?reply(1,3,false):reply(1,1,true));
+  if(req.compareInitial)r.initialRank=improve.ctx.CreationWorkflow.rank(rankedResult(reply(3,3,true)));
+  return r;
+ }});
  improve.eval("schedule().assignments=fullMonth({a:{'1':'overtime','3':'overtime','5':'overtime','2':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',signature:inputData().signature,allocation:{overtimeTotal:3,nightSpread:0}};render()");
  await improve.ctx.generate('improve');
  assert.equal(improve.calls.length,2);assert.equal(said(improve),'作り直す前より残業が2回減りました。');

@@ -1,6 +1,6 @@
 'use strict';
 // 実際の BackgroundJob と画面を通す。正常な表から意図的に行・日・記号を壊す。
-const assert=require('node:assert/strict'),{harness,fullMonth}=require('./mobile_harness.cjs');
+const assert=require('node:assert/strict'),{harness,fullMonth,rankedResult}=require('./mobile_harness.cjs');
 const raw={staff:['a','b'].map(id=>({id,name:'架空'+id,type:'full',nightShiftType:'all'})),schedules:{}};
 const jobKey='koukyu_background_job_v1',workKey='koukyu_v4_work';
 const tick=()=>new Promise(setImmediate);
@@ -8,7 +8,7 @@ const result=()=>({best:{status:'FEASIBLE',assignments:fullMonth({s0:{1:'early'}
 function existing(response){
  const h=harness(null,{current:raw,backgroundActual:true,response});
  h.ctx.old=fullMonth({a:{1:'late'},b:{1:'early'}});
- h.eval("schedule().assignments=old;schedule().workSignature=inputData().signature;schedule().meta={status:'VALID'};save(true);render()");
+ h.eval("schedule().assignments=old;schedule().workSignature=inputData().signature;schedule().meta={status:'VALID',tableSignature:JSON.stringify(old)};save(true);render()");
  return h;
 }
 (async()=>{
@@ -45,9 +45,11 @@ function existing(response){
  }
  // 改善の失敗後も作成IDを保持。再読込しても壊れた応答なら保持し、同じIDだけ再取得する。
  let valid=false;
- const respond=async p=>p.action==='start'?{runId:'resume'}:{status:'completed',result:valid?result():null};
+ const completed=result();completed.best=rankedResult(completed.best);
+ completed.initialRank=require('../../public/creation-workflow.js').rank(rankedResult({allocation:{minor:1}}));
+ const respond=async p=>p.action==='start'?{runId:'resume'}:{status:'completed',result:valid?completed:null};
  const h=existing(respond),stored=h.values.get(workKey);
- await h.ctx.generate('improve');
+ await h.ctx.generate('improve');assert(h.calls[0].initialAssignments);
  assert.equal(h.values.get(workKey),stored);
  const reopened=harness(null,{stored:Object.fromEntries(h.values),backgroundActual:true,response:respond});
  await tick();await tick();

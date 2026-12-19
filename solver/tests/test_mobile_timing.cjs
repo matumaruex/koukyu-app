@@ -1,5 +1,5 @@
 'use strict';
-const {fullMonth}=require('./mobile_harness.cjs');
+const {fullMonth,rankedResult}=require('./mobile_harness.cjs');
 // 実画面で、続きの自動計算（段階が終わるまで・各回の上限8分）、送信する条件、失敗・悪化・古い応答の保護を確認する。
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const raw={staff:[{id:'local',name:'職員',type:'full',nightShiftType:'all'}],schedules:{}};
@@ -29,7 +29,10 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
     if(req.improvementPass&&!manual)return result(2,{done:true});
     n++;
     if(n===3)progress=h.get('state.progressStage');
-    return result(5-n,{done:n===3,stage:n===1?'conditions':'overtime'});
+    const r=result(5-n,{done:n===3,stage:n===1?'conditions':'overtime'});
+    if(!manual)return r;
+    if(req.compareInitial)r.initialRank=h.ctx.CreationWorkflow.rank(rankedResult(result(5)));
+    return rankedResult(r);
    }});
    if(existing)h.eval("schedule().assignments=fullMonth({local:{'1':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE'};");
    const archives=h.get('data.savedTables');await h.ctx.generate(mode);
@@ -64,7 +67,10 @@ const buttons=h=>h.nodes.view.all('button').map(b=>b.textContent);
    attempt++;
    const r=result(3,{done:true});
    if(req.improvementPass){r.assignments.s0[1]='early';r.preferencePriorityProven=true;}
-   if(req.compareInitial)r.initialRank=h.ctx.CreationWorkflow.rank(result(3));
+   if(req.compareInitial){
+    r.initialRank=h.ctx.CreationWorkflow.rank(rankedResult(result(3)));
+    return rankedResult(r);
+   }
    return r;
   }});
   if(local)h.eval("window.location={hostname:'127.0.0.1'}");
