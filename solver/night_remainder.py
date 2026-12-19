@@ -10,7 +10,7 @@ def eligible(p):
     return [st for st in p['staff'] if st['type'] != 'part' and st['nightShiftType'] != 'none']
 
 
-def plan(p):
+def plan(p, *, manual_nights=()):
     staff = eligible(p)
     priority = [st['id'] for st in staff if st.get('nightRemainderPriority')]
     if not staff or not priority:
@@ -19,14 +19,16 @@ def plan(p):
     reserved = {d for st in p['staff'] if p.get('requestOverrides') and st['type'] != 'part'
                 and st['nightShiftType'] == 'none'
                 for d, shift in p['shiftRequests'].get(st['id'], {}).items() if shift == 'night'}
+    # 手直しで夜勤不可の職員が担当した日も、希望と重複させず1日だけ除く。
+    reserved.update(manual_nights)
     base, extras = divmod(p['days'] - len(reserved), len(staff))
     fair = {st['id']: base + (1 if st['id'] in priority else 0) for st in staff}
     return {'base': base, 'extras': extras, 'priority': priority, 'fair': fair,
             'allowance': max(0, extras - len(priority))}
 
 
-def report(p, assignments):
-    result = plan(p)
+def report(p, assignments, *, manual_nights=()):
+    result = plan(p, manual_nights=manual_nights)
     if result is None:
         return None
     counts = {sid: sum(v == 'night' for v in assignments[sid].values()) for sid in result['fair']}

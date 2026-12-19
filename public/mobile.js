@@ -108,7 +108,7 @@ const raw=storedInput||localStorage.getItem('koukyu_v3_data');if(raw)data=checkB
 // 作業中の表は保存一覧とは別のキーに、期間ごとに最新の1つだけ残す（再読み込み対策）。
 // 条件が変わっても作成時の条件とともに残す。書き出し時だけ入力と同じファイルにまとめる。
 let lastWork=null;
-function restoreWork(){if(state.loadError)return;try{const work=JSON.parse(storedWork||'null');if(!work||![1,2].includes(work.version)||!work.schedules||typeof work.schedules!=='object'||Array.isArray(work.schedules))return;for(const[k,w]of Object.entries(work.schedules)){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(k)||!w||typeof w.workSignature!=='string'||!w.assignments||typeof w.assignments!=='object'||Array.isArray(w.assignments)||Object.values(w.assignments).some(r=>!r||typeof r!=='object'||Array.isArray(r)||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v))))continue;const s=data.schedules[k]??={requests:{},assignments:{}};if(Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))continue;let snapshot;try{if(w.workSnapshot){snapshot=checkWorkSnapshot(w.workSnapshot,k);if(JSON.stringify(snapshot.schedule.assignments)!==JSON.stringify(w.assignments))continue;}}catch(e){if(e instanceof LockedDayError){reportLoadError(e);return;}continue;}s.assignments=w.assignments;s.workSignature=w.workSignature;if(typeof w.adjustmentOrigin==='string')s.adjustmentOrigin=w.adjustmentOrigin;if(w.nightGapSpacing===false)s.nightGapSpacing=false;if(snapshot)s.workSnapshot=snapshot;if(w.meta&&typeof w.meta==='object'&&!Array.isArray(w.meta))s.meta=w.meta;else delete s.meta;}if(typeof work.activePeriod==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(work.activePeriod)&&data.schedules[work.activePeriod]?.workSignature&&Object.values(data.schedules[work.activePeriod].assignments||{}).some(row=>Object.keys(row||{}).length))[state.year,state.month]=work.activePeriod.split('-').map(Number);lastWork=JSON.stringify(work);}catch(e){}}
+function restoreWork(){if(state.loadError)return;try{const work=JSON.parse(storedWork||'null');if(!work||![1,2].includes(work.version)||!work.schedules||typeof work.schedules!=='object'||Array.isArray(work.schedules))return;for(const[k,w]of Object.entries(work.schedules)){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(k)||!w||typeof w.workSignature!=='string'||!w.assignments||typeof w.assignments!=='object'||Array.isArray(w.assignments)||Object.values(w.assignments).some(r=>!r||typeof r!=='object'||Array.isArray(r)||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v))))continue;const s=data.schedules[k]??={requests:{},assignments:{}};if(Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))continue;let snapshot;try{if(w.workSnapshot){snapshot=checkWorkSnapshot(w.workSnapshot,k);if(JSON.stringify(snapshot.schedule.assignments)!==JSON.stringify(w.assignments))continue;}}catch(e){if(e instanceof LockedDayError){reportLoadError(e);return;}continue;}s.assignments=w.assignments;s.workSignature=w.workSignature;if(typeof w.adjustmentOrigin==='string')s.adjustmentOrigin=w.adjustmentOrigin;if(w.nightGapSpacing===false)s.nightGapSpacing=false;if(snapshot){s.workSnapshot=snapshot;if(snapshot.schedule.manualOverrides)s.manualOverrides=clone(snapshot.schedule.manualOverrides);}if(w.meta&&typeof w.meta==='object'&&!Array.isArray(w.meta))s.meta=w.meta;else delete s.meta;}if(typeof work.activePeriod==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(work.activePeriod)&&data.schedules[work.activePeriod]?.workSignature&&Object.values(data.schedules[work.activePeriod].assignments||{}).some(row=>Object.keys(row||{}).length))[state.year,state.month]=work.activePeriod.split('-').map(Number);lastWork=JSON.stringify(work);}catch(e){}}
 // 表示を更新するたびに作業中の表を書き出す。計算中は前の表を残し、保存に失敗しても入力の保存には影響させない。
 function workState(){const schedules={};for(const[k,s]of Object.entries(data.schedules))if(s.workSignature&&Object.values(s.assignments||{}).some(r=>Object.keys(r||{}).length))schedules[k]={assignments:s.assignments,workSignature:s.workSignature,...(typeof s.adjustmentOrigin==='string'?{adjustmentOrigin:s.adjustmentOrigin}:{}),meta:s.meta||null,...(s.nightGapSpacing===false?{nightGapSpacing:false}:{}),...(s.workSnapshot?{workSnapshot:s.workSnapshot}:{})};return {version:2,activePeriod:key(),schedules};}
 function workStateText(){return JSON.stringify(workState());}
@@ -497,6 +497,28 @@ function requestOverride(st,day,kind){
  if(kind==='overtime')return !st.canOvertime;
  if(kind==='night')return st.nightShiftType==='none'||(st.nightShiftType==='weekday'&&day!=null&&![1,2,3,4].includes(dateAt(day).getUTCDay()));
  return false;
+}
+// 手直しの例外は完成表にだけ保持し、希望入力・固定・自動作成には混ぜない。
+function manualException(st,day,shift,s){
+ return requestOverride(st,day,shift)&&s.shiftRequests?.[st.id]?.[day]!==shift;
+}
+function manualEntries(){
+ const s=schedule(),entries=[];
+ if(!s.manualOverrides)return entries;
+ for(const st of activeStaff()){
+  for(const [key,shift] of Object.entries(s.manualOverrides[st.id]||{})){
+   const day=Number(key);
+   if(s.assignments[st.id]?.[day]===shift&&manualException(st,day,shift,s))entries.push({st,day,shift});
+  }
+ }
+ return entries;
+}
+function manualNotice(entries){
+ const box=resultReport('手直しの例外 '+entries.length+'件','warning','例外');
+ const list=el('ul');
+ for(const {st,day,shift} of entries)list.append(el('li',st.name+' '+dateLabel(day)+'：'+LONG[shift]));
+ box.append(list,el('p','この表だけの例外です。再作成や自動調整には引き継ぎません。','small'));
+ return box;
 }
 function requestChoices(st){
  const choices=[['off','希望休'],['paidLeave','有給（公休日数に含む）']];
@@ -992,7 +1014,8 @@ if((!exists||workChanged())&&historyNightWarnings().length)c.append(el('p','「�
 if(!exists&&staff.some(st=>st.type!=='part'&&st.nightShiftType!=='none'))c.append(el('p',nightPreferenceExplanation(),'muted'));
 if(state.failure&&state.failure.signature===inputData().signature)c.append(failurePanel(state.failure));
 const optimal=(meta?.status==='OPTIMAL'||meta?.status==='DRAFT'&&meta?.solverStatus==='OPTIMAL')&&normalProofApplies(meta);
-if(!AutoRosterUI.active()&&!workChanged()&&exists&&!optimal&&(ready()||meta?.status==='DRAFT'))actions.append(button('さらに改善する',()=>generate('improve'),'secondary wide'),el('p','最少の確認が未完了です。表示中の表を基準に追加計算します。','muted'));
+if(!workChanged()&&exists&&manualEntries().length)actions.append(el('p','「さらに改善する」を使うには、手直しの例外を職員設定に合う勤務に戻してください。','muted'));
+else if(!AutoRosterUI.active()&&!workChanged()&&exists&&!optimal&&(ready()||meta?.status==='DRAFT'))actions.append(button('さらに改善する',()=>generate('improve'),'secondary wide'),el('p','最少の確認が未完了です。表示中の表を基準に追加計算します。','muted'));
 else if(!AutoRosterUI.active()&&!workChanged()&&(!exists||completeCurrentTable())&&schedule().retryLong===inputData().signature)actions.append(button('別の探し方で計算する',()=>generate('improve'),'secondary wide'));
 if(!AutoRosterUI.active()&&!workChanged()&&exists&&completeCurrentTable())actions.append(button('指定して調整する',()=>openAdjustment(),'secondary wide'));
 view.append(c);renderWorkingRoster(view);
@@ -1345,7 +1368,8 @@ for(const st of staff){
 }
 return box;}
 
-function monthTable(editable=false,{onLandscape=null,reportsShown=false,landscape=false,onNotices=null,actions=null,editNotice=null,onEdit=editShift}={}){const n=days(),meta=metadata(),exMap=inputData().map,flagged=new Set((meta?.ruleExceptions||[]).filter(e=>e.day).flatMap(e=>['no_consecutive_rest','rest_streak'].includes(e.code)?Array.from({length:e.end-Math.max(1,e.start)+1},(_,i)=>exMap[e.staff]+':'+(Math.max(1,e.start)+i)):[exMap[e.staff]+':'+e.day])),wrap=el('div',undefined,'month-wrap'),sc=el('div',undefined,'scroll'),table=el('table',undefined,'month-table'),head=el('tr'),week=el('tr');
+function monthTable(editable=false,{onLandscape=null,reportsShown=false,landscape=false,onNotices=null,actions=null,editNotice=null,onEdit=editShift}={}){const n=days(),meta=metadata(),manual=manualEntries(),exMap=inputData().map,flagged=new Set((meta?.ruleExceptions||[]).filter(e=>e.day).flatMap(e=>['no_consecutive_rest','rest_streak'].includes(e.code)?Array.from({length:e.end-Math.max(1,e.start)+1},(_,i)=>exMap[e.staff]+':'+(Math.max(1,e.start)+i)):[exMap[e.staff]+':'+e.day])),wrap=el('div',undefined,'month-wrap'),sc=el('div',undefined,'scroll'),table=el('table',undefined,'month-table'),head=el('tr'),week=el('tr');
+for(const {st,day} of manual)flagged.add(st.id+':'+day);
 if(activeStaff().some(st=>st.minConsecutiveRest||st.noConsecutiveRest))wrap.classList.add('has-rest-summary');
 if(!landscape){const rest=consecutiveRestSummary();if(rest.children.length)wrap.append(onLandscape?foldReport('連休の確認',rest):rest);}
 if(!landscape){const heading=el('div',undefined,'month-heading'),title=el('h3','公休表　','month-title');title.append(el('span',`${state.year}年 ${dateLabel(1).split('（')[0]}〜${dateLabel(n).split('（')[0]}${meta?.status==='DRAFT'?'（不足あり）':meta?.status==='INVALID'?'（要修正・使用不可）':''}`,'month-period'));heading.append(title);if(onLandscape)heading.append(button('横画面で見る',onLandscape,'primary month-landscape-button screen-only'));wrap.append(heading);}
@@ -1380,6 +1404,7 @@ function appendCountRow(row){const blank=el('td','','total');blank.colSpan=summa
 const nightRow=countRow('夜勤');for(let d=1;d<=n;d++){const count=activeStaff().filter(st=>schedule().assignments[st.id]?.[d]==='night').length,cell=weekendCell(el('td',String(count),count!==1?'short':''),d);cell.setAttribute('aria-label',`${dateLabel(d)} 夜勤：${count}人${count===0?'、未配置':count>1?'（人数超過）':''}`);nightRow.append(cell);}appendCountRow(nightRow);sc.append(table);
 // 詳細な報告がない横表示・印刷にも、希望休の配置の注意を残す。
 const pref=displayedNightPreferences(meta),notices=el('div',undefined,'month-notices');
+if(manual.length)notices.append(manualNotice(manual));
 if((!meta||(!landscape&&meta.unverified))&&(landscape||!reportsShown)){
  notices.append(el('p',UNCHECKED_TABLE,'legend'));
  if(!completeCurrentTable())notices.append(el('p',INCOMPLETE_TABLE,'legend'));
@@ -1550,6 +1575,7 @@ const savedExcluded=new Set(record.schedule.excludedStaff||[]);
 if(!restoreInput){
  RosterStorage.clearResult(s);
  s.assignments=clone(record.schedule.assignments);
+ if(record.schedule.manualOverrides)s.manualOverrides=clone(record.schedule.manualOverrides);
 }
 for(const st of missing)if(savedExcluded.has(st.id))excluded.add(st.id);
 data.staff=[...data.staff,...clone(missing)];
@@ -1579,13 +1605,13 @@ if(!persistOpenedTable()){data=before;Object.assign(state,previous);render();ret
 savedUndo={before,previous,period:key(),after:savedUndoKey()};
 askPersist();render();$('roster-result')?.scrollIntoView?.({block:'start'});await validateCurrent();return true;}
 
-// 勤務形態・夜勤の曜日・残の可否から、その日に入れる勤務（計算側と同じ条件）。
-function allowedShifts(st,d){if(st.type==='part')return ['off','part'];const a=['off','nightOff'],w=dateAt(d).getUTCDay();if(st.dayShiftType!=='late')a.push('early');if(st.dayShiftType!=='early')a.push('late');if(st.canOvertime)a.push('overtime');if(st.nightShiftType==='all'||(st.nightShiftType==='weekday'&&w>=1&&w<=4))a.push('night');return a;}
 function applyShiftEdit(st,day,shift,fixed,s=schedule()){
 const row=s.assignments[st.id]||{},pins=s.locked?.[st.id]||{},old=row[day];
 // 保存表を反映した直後は、表示と固定が違うことがある。固定値だけの変更も保存する。
 const nextPin=fixed==='keep'?pins[day]:fixed?shift:undefined;
-if(old===shift&&pins[day]===nextPin)return {changed:false};
+const manual=manualException(st,day,shift,s);
+if(manual&&fixed===true)return {changed:false,error:'この表だけの例外です。固定を外してから変更してください。'};
+if(old===shift&&pins[day]===nextPin&&(!manual||s.manualOverrides?.[st.id]?.[day]===shift))return {changed:false};
 const linked=[];
 if(old!==shift){
  if(shift==='night')linked.push([day+1,'nightOff'],[day+2,'off']);
@@ -1601,28 +1627,48 @@ if(conflicts.length){
 s.assignments[st.id]=row;
 row[day]=shift;
 for(const [date,value] of changes)row[date]=value;
+// 夜勤・明けに連動して書き換わった日にも古い例外を残さない。
+const overrides=s.manualOverrides?.[st.id]||{};
+for(const [date] of changes)delete overrides[date];
+if(manual)overrides[day]=shift;
+else delete overrides[day];
+if(Object.keys(overrides).length){
+ s.manualOverrides??={};s.manualOverrides[st.id]=overrides;
+}else if(s.manualOverrides){
+ delete s.manualOverrides[st.id];
+ if(!Object.keys(s.manualOverrides).length)delete s.manualOverrides;
+}
 if(nextPin){s.locked??={};s.locked[st.id]=pins;pins[day]=nextPin;}
 else delete pins[day];
 return {changed:true};
 }
 function editShift(st,day,returnToTable=null){
 const d=modal(`${st.name}・${dateLabel(day)}`),s=schedule(),current=s.assignments[st.id]?.[day],pin=s.locked?.[st.id]?.[day];
-const ok=allowedShifts(st,day),wish=requestAt(st.id,day);
-if(requestOverride(st,day,wish))ok.push(wish);
+const ok=Object.keys(LONG).filter(k=>st.type==='part'?k==='off'||k==='part':k!=='part');
 const options=Object.keys(LONG).filter(k=>ok.includes(k)||k===current).map(k=>[
- k,shiftText(st.id,day,k,true)+(k===current&&!ok.includes(k)?'（現在の勤務・設定に合いません）':
-   k===wish&&requestOverride(st,day,k)?' ※例外':'')
+ k,shiftText(st.id,day,k,true)+(!ok.includes(k)?'（現在の勤務・設定に合いません）':
+   requestOverride(st,day,k)?' ※例外':'')
 ]);
 const warning=el('div');warning.setAttribute('role','alert');
+const note=el('p','','small');
 let selected=current;
+const isManual=()=>manualException(st,day,selected,s);
+function updateChoice(){
+ note.hidden=!requestOverride(st,day,selected);
+ note.textContent=note.hidden?'':isManual()?'※ 職員設定と異なる勤務です。この表のこの日だけに反映します。':'※ 希望勤務による例外です。';
+ if(!pin){
+  fixed.disabled=isManual();
+  if(fixed.disabled)fixed.checked=false;
+ }
+}
 const buttons=inputButtons('勤務',options,current,kind=>{
- selected=kind;warning.replaceChildren();
+ selected=kind;warning.replaceChildren();updateChoice();
 },{clearable:false});
 d.classList.add('shift-editor');
 if(exclusionsAt(st.id,day).length)d.append(el('p','除外希望：'+exclusionText(exclusionsAt(st.id,day)),'small'));
 const conflict=pin&&pin!==current;
 if(conflict)d.append(banner(`表は${shiftText(st.id,day,current,true)}、再作成時の固定は${shiftText(st.id,day,pin,true)}です。`));
-d.append(buttons);
+d.append(buttons,note);
 if(current&&!ok.includes(current))d.append(banner('現在の勤務は、この職員の勤務条件に合いません。勤務を変更してください。'));
 let fixed,lab;
 if(conflict){
@@ -1633,6 +1679,7 @@ if(conflict){
  fixed=input('checkbox','');fixed.checked=!!pin;
  lab=el('label',AutoRosterUI.active()?'次の作成でも固定する（両方の方式に適用）':'再作成してもこの勤務を残す','check');lab.prepend(fixed);
 }
+updateChoice();
 fixed.onchange=()=>warning.replaceChildren();
 d.append(lab,el('p','固定は選んだ日だけに適用します。今期内では、夜勤の翌日は明け、翌々日は公休にします。明けの翌日は公休にします。次期の勤務には自動で反映されません。今期の表を保存し、次期の「希望・前期」で「前期の表から取り込む」を選ぶか、前期の勤務を手入力してください。変更後は編集した表の条件を確認します。','muted'),warning,button('変更を反映',async()=>{
  if(!editorReady||state.busy||state.loadError||s!==sharedSchedule()||workChanged())return;
@@ -1663,7 +1710,8 @@ d.append(lab,el('p','固定は選んだ日だけに適用します。今期内�
 },'primary wide'));
  if(!AutoRosterUI.active()&&!workChanged()&&completeCurrentTable())d.append(button('この勤務を指定して周りも調整',()=>{
   if(!selected){warning.replaceChildren(banner('勤務を選んでください。'));return;}
-  if(conflict&&(selected!==pin||fixed.value==='replace'||fixed.value==='clear')){
+  if(isManual()){warning.replaceChildren(banner('この例外は「変更を反映」でこの表だけに入れられます。自動調整には希望入力で指定してください。'));return;}
+ if(conflict&&(selected!==pin||fixed.value==='replace'||fixed.value==='clear')){
    warning.replaceChildren(banner('先に「変更を反映」で勤務と固定を合わせるか、固定を解除してください。'));return;
   }
   if(storeAdjustment(st.id,day,selected))openAdjustment();
@@ -1815,7 +1863,14 @@ const payload=clone(inputData()),s=schedule(),assignments=clone(s.assignments),i
 const current=()=>editorReady&&tableCheck===check&&!state.busy&&schedule()===s&&tableCheckIdentity()===identity;
 try{
 if(s.nightGapSpacing===false){delete payload.p.nightGapSpacing;payload.signature=workInputSignature(payload);}
-const r=await api({action:'validate',input:payload.p,assignments:toRemote(assignments,payload.map)},15000);
+const request={action:'validate',input:payload.p,assignments:toRemote(assignments,payload.map)};
+const manual=manualEntries();
+if(manual.length){
+ const ids=new Map(Object.entries(payload.map).map(([remote,id])=>[id,remote]));
+ request.manualOverrides={};
+ for(const {st,day,shift} of manual)(request.manualOverrides[ids.get(st.id)]??={})[day]=shift;
+}
+const r=await api(request,15000);
 if(!current())return;
 if(r.status==='VALID'){
 const comparedStaff=payload.p.staff.filter(st=>!payload.p.fairnessExcludedStaff.includes(st.id)&&!st.fixedDaysOff),extras=comparedStaff.map(st=>Object.values(assignments[payload.map[st.id]]||{}).filter(shift=>shift==='off').length-st.monthlyDaysOff);
@@ -2163,7 +2218,7 @@ function showAdjustmentCandidate(c,expanded=false){
 }
 function acceptAdjustment(c,expanded){
  if(state.busy||!c.current()){state.error='表や条件、日付が変わったため、この候補は採用できません。もう一度調整してください。';$('dialog').close();render();return false;}
- const s=c.s,old=clone(s),r=expanded?c.wider:c.result;s.adjustments=clone(c.targets);delete s.adjustmentDraft;s.assignments=fromRemote(r.assignments,c.payload.map);delete s.workSnapshot;delete s.nightGapSpacing;
+ const s=c.s,old=clone(s),r=expanded?c.wider:c.result;s.adjustments=clone(c.targets);delete s.adjustmentDraft;delete s.manualOverrides;s.assignments=fromRemote(r.assignments,c.payload.map);delete s.workSnapshot;delete s.nightGapSpacing;
  const signature=inputData().signature;s.workSignature=signature;s.adjustmentOrigin=signature;
  // 最少変更の証明を、通常の配置品質の最適証明として表示しない。
  s.meta={status:'VALID',signature,tableSignature:JSON.stringify(s.assignments),boundaryComplete:r.boundaryComplete,historyVerification:r.historyVerification,validationErrors:r.retainedExceptions||[],ruleExceptions:r.retainedExceptions||[],nightRestPreferences:r.nightRestPreferences,adjustment:{policy:r.adjustmentPolicy,changeCount:r.changeCount,minimumChangesProven:r.minimumChangesProven,seconds:r.seconds}};

@@ -66,6 +66,40 @@ class RequestOverrideTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize(dict(self.raw, requestOverrides=1))
 
+    def test_manual_exceptions_belong_to_the_edited_table_only(self):
+        raw = deepcopy(self.raw)
+        overrides = raw.pop('shiftRequests')
+        raw.pop('requestOverrides')
+        req = dict(action='validate', input=raw, assignments=self.rows)
+        result = dispatch(dict(req, manualOverrides=overrides))
+        self.assertEqual(result['status'], 'VALID', result['validationErrors'])
+        # 取り消した1マスの条件だけが元に戻る。希望や通常計算には伝わらない。
+        partial = deepcopy(overrides)
+        del partial['s0']['3']
+        errors = dispatch(dict(req, manualOverrides=partial))['validationErrors']
+        self.assertEqual([(e['staff'], e['day'], e['code']) for e in errors],
+                         [('s0', 3, 'overtime_eligibility')])
+        self.assertEqual({e['code'] for e in dispatch(req)['validationErrors']},
+                         {'overtime_eligibility', 'night_eligibility', 'day_shift_eligibility'})
+        for action in ('adjust', 'solve'):
+            self.assertEqual(dispatch(dict(req, action=action, manualOverrides=overrides))['status'], 'INVALID_INPUT')
+        raw['staff'][1]['nightRemainderPriority'] = True
+        self.assertEqual(plan(normalize(raw), manual_nights={9})['extras'], 27 % 7)
+
+    def test_manual_exceptions_do_not_hide_other_errors(self):
+        raw, rows = deepcopy(self.raw), deepcopy(self.rows)
+        overrides = raw.pop('shiftRequests')
+        raw['requests'] = {'s0': [3]}
+        rows['s0']['4'] = overrides['s0']['4'] = 'overtime'
+        rows['s0']['10'] = 'off'
+        req = dict(action='validate', input=raw, assignments=rows, manualOverrides=overrides)
+        errors = dispatch(req)['validationErrors']
+        self.assertTrue({'request', 'adjacent_overtime', 'night_link'} <= {e['code'] for e in errors})
+        for bad in ({'s0': {'3': 'early'}}, {'s0': {'0': 'night'}}, {'other': {}}, {'s1': []}):
+            self.assertEqual(dispatch(dict(req, manualOverrides=bad))['status'], 'INVALID_INPUT')
+        raw['staff'][0].update(type='part', startTime='09:00', endTime='17:00')
+        self.assertEqual(dispatch(req)['status'], 'INVALID_INPUT')
+
     def test_domains_and_remainder(self):
         raw = deepcopy(self.raw)
         raw['staff'][1]['nightRemainderPriority'] = True

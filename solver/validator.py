@@ -46,7 +46,28 @@ def fixed_gap_conflicts(p, planned):
             if len(days) == 3 or count <= 3]
 
 
-def validate(raw, assignments):
+def _manual_cells(p, rows, overrides):
+    """手直しした本人・日・勤務の一致を確認。希望や次の作成条件には加えない。"""
+    if overrides is None:
+        return set()
+    full = {st['id'] for st in p['staff'] if st['type'] != 'part'}
+    if not isinstance(overrides, dict) or not overrides.keys() <= full:
+        raise ValueError('手直しの例外を指定した職員を確認してください。')
+    days = {str(d): d for d in range(1, p['days'] + 1)}
+    cells = set()
+    for sid, row in overrides.items():
+        if not isinstance(row, dict):
+            raise ValueError('手直しの例外の形式を確認してください。')
+        for key, shift in row.items():
+            day = days.get(key)
+            if (not day or shift not in ('early', 'late', 'overtime', 'night')
+                    or rows[sid][day - 1] != shift):
+                raise ValueError('手直しの例外の日付と勤務を確認してください。')
+            cells.add((sid, day))
+    return cells
+
+
+def validate(raw, assignments, *, manual_overrides=None):
     p = normalize(raw)
     errors = []
 
@@ -70,6 +91,8 @@ def validate(raw, assignments):
         rows[sid] = values
     if errors:
         return errors
+    manual = _manual_cells(p, rows, manual_overrides)
+    manual_nights = set()
     extras = [rows[st['id']].count('off') - st['monthlyDaysOff'] for st in p['staff']
               if st['id'] not in p['fairnessExcludedStaff'] and not st['fixedDaysOff']]
     if len(extras) >= 2 and max(extras) - min(extras) > p['maxExtraOffSpread']:
@@ -111,7 +134,10 @@ def validate(raw, assignments):
                     fail('eligibility', sid, day, 'Full-time staff may not work P.')
                     errors[-1].update(actual=shift)
                 requested = p['shiftRequests'].get(sid, {}).get(day)
-                override = p['requestOverrides'] and st['type'] != 'part' and requested == shift
+                override = ((sid, day) in manual or
+                            (p['requestOverrides'] and st['type'] != 'part' and requested == shift))
+                if (sid, day) in manual and shift == 'night' and night_type == 'none':
+                    manual_nights.add(day)
                 if not override and st['type'] != 'part' and ((st['dayShiftType'] == 'early' and shift == 'late')
                                              or (st['dayShiftType'] == 'late' and shift == 'early')):
                     fail('day_shift_eligibility', sid, day)
@@ -180,7 +206,8 @@ def validate(raw, assignments):
                 fail('weekly', sid, detail=f'{monday}: {count} > {st["maxDaysPerWeek"]}')
 
     # 夜勤の端数優先：目安を超えた夜勤が許容量を超えたときだけ、目安を超えた人を例外として報告する。
-    remainder = night_remainder_report(p, {sid: dict(zip(map(str, range(1, p['days'] + 1)), rows[sid])) for sid in rows})
+    remainder = night_remainder_report(p, {sid: dict(zip(map(str, range(1, p['days'] + 1)), rows[sid])) for sid in rows},
+                                       manual_nights=manual_nights)
     if remainder and remainder['exceptions']:
         for sid, over in remainder['over'].items():
             fail('night_remainder', sid, detail='夜勤の端数を優先する人以外に、目安を超える夜勤があります。')

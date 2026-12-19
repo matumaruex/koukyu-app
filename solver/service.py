@@ -38,11 +38,13 @@ def dispatch(payload, *, _deadline=None):
             raise ValueError('40人以内で指定してください。')
         if payload.get('mode') not in (None, 'normal'):
             raise ValueError('公休おまかせは終了しました。通常の公休表をご利用ください。')
+        if 'manualOverrides' in payload and payload.get('action') != 'validate':
+            raise ValueError('手直しの例外は完成表の確認でのみ指定できます。')
         if payload.get('action') == 'adjust':
             from .adjustment import adjust
             return adjust(payload, _deadline=_deadline)
         if payload.get('action') == 'validate':
-            errors = validate(raw, payload.get('assignments'))
+            errors = validate(raw, payload.get('assignments'), manual_overrides=payload.get('manualOverrides'))
             result = {'status': 'INVALID' if errors else 'VALID', 'validationErrors': errors, 'boundaryComplete': p['boundaryComplete'], 'historyVerification': p['historyVerification']}
             if not any(e['code'] == 'structure' for e in errors):
                 result['nightRestPreferences'] = report(p, payload['assignments'])
