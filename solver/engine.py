@@ -39,6 +39,21 @@ REMAINDER_STRICT_SECONDS = 5
 SEARCH_WORKERS = 8
 
 
+def _confirm_zero_exceptions(model, x, assignments, totals, budget):
+    """現行モデル上で同じ勤務がすべての例外を同時に0にできるかだけ確かめる。"""
+    check = model.clone()
+    for (sid, d, shift), variable in x.items():
+        if assignments[sid][str(d + 1)] == shift:
+            # 各人・各日は必ず1勤務。固定は確認用の複製だけに加える。
+            check.add(variable == 1)
+    for total in totals:
+        check.add(total == 0)
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    solver.parameters.max_time_in_seconds = budget
+    return solver.solve(check) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+
+
 def _checked_swap(raw, p, deadline, allow_staffing_shortfall, permitted_shortfall):
     """交換前後で独立検査と上位の条件を照合し、従来の採用順位でも改善することを確認する。"""
     def checked_errors(rows):
@@ -276,10 +291,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 return {'status': 'INVALID_INPUT', 'errors': ['min_seconds and after_first must be finite and non-negative']}
         if min_seconds > seconds:
             return {'status': 'INVALID_INPUT', 'errors': ['min_seconds must not exceed seconds']}
+    initial_errors = validate(raw, initial_assignments) if initial_assignments is not None else []
     if initial_assignments is not None:
-        errors = validate(raw, initial_assignments)
-        if errors and (not allow_staffing_shortfall or any(not permitted_shortfall(e) for e in errors)):
-            return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表が現在の条件に合いません。'], 'validationErrors': errors}
+        if initial_errors and (not allow_staffing_shortfall or any(not permitted_shortfall(e) for e in initial_errors)):
+            return {'status': 'INVALID_INPUT', 'errors': ['比較する元の表が現在の条件に合いません。'], 'validationErrors': initial_errors}
         initial_assignments = {sid: {str(d): k for d, k in row.items()} for sid, row in initial_assignments.items()}
     comparison_assignments = initial_assignments
     requested_seconds = seconds
@@ -854,8 +869,8 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     initial_metric = metrics(p, initial_assignments) if initial_assignments is not None else None
     before_metric = initial_metric
     repaired_initial = False
-    initial_shortage = sum(e['required'] - e['actual'] for e in validate(raw, initial_assignments)
-                           if e['code'] in ('coverage', 'night_coverage')) if initial_metric is not None else 0
+    initial_shortage = sum(e['required'] - e['actual'] for e in initial_errors
+                           if e['code'] in ('coverage', 'night_coverage'))
     preserved_night_spread = None
     if resume is not None and resume.get('historyPolicy') != history_policy:
         resume = dict(resume, stage='conditions', idle=0, proven={}, proofValues={})
@@ -973,8 +988,27 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                 return exceptions_bound, None
             rest -= found_balance * balance_weight
         return exceptions_bound, max(0, rest // shortage_priority_weight)
+    # 通常作成の続きでは、例外のない元表そのものが各段階の下限0の証拠になる。
+    # 過去の証明は信用せず、現条件で同時に成立しない場合・時間切れは従来の順で解く。
+    zero_proven = False
+    zero_seconds = 0
+    if (quality_first and p['overtimeGapTiers'] and _deadline is not None and allow_rule_exceptions
+            and holiday_plan is None and _repair_reference is None and initial_assignments is not None
+            and (isolated or rest_streaks) and search_budget(seconds) >= 1
+            and not initial_errors):
+        started = time.monotonic()
+        totals = [sum(terms) for terms in (rest_forbidden, rule_violations, night_excess, isolated, rest_streaks) if terms]
+        if rest_spread_excess is not None:
+            totals.append(rest_spread_excess)
+        zero_proven = _confirm_zero_exceptions(model, x, initial_assignments, totals, min(.5, search_budget(seconds)))
+        zero_seconds = time.monotonic() - started
+        seconds = max(.000001, seconds - zero_seconds)
+
     rest_minimum = rest_proof_seconds = None
-    if rest_forbidden and allow_rule_exceptions and holiday_plan is None:
+    if zero_proven and rest_forbidden:
+        rest_minimum = rest_proof_seconds = 0
+        model.add(sum(rest_forbidden) <= 0)
+    elif rest_forbidden and allow_rule_exceptions and holiday_plan is None:
         # 連休なしは「見つけられなかった」では破らない。まず連休の数だけを最小化し、最少回数を証明してから上限として固定する。
         # 普通は0回の表がすぐ見つかり、その場で0回が最少と確定する（以後は連休を作らない）。
         total_rest = sum(rest_forbidden)
@@ -1011,7 +1045,11 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         resume = None
 
     rule_minimum = night_minimum = night_proof_seconds = None
-    if night_excess and allow_rule_exceptions:
+    if zero_proven and night_excess:
+        rule_minimum = night_minimum = night_proof_seconds = 0
+        model.add(sum(rule_violations) <= 0)
+        model.add(sum(night_excess) <= 0)
+    elif night_excess and allow_rule_exceptions:
         # 夜勤は毎日1人なので実際の超過の合計は最大n。連勤・逆日勤の1件を
         # 端数の改善で相殺できない重みにし、この順で両方の最少を一度に証明する。
         total_rules, total_over = sum(rule_violations), sum(night_excess)
@@ -1045,7 +1083,10 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         seconds = max(.000001, seconds - night_proof_seconds)
     balance_minimum = balance_proof_seconds = None
     balance_strict = False
-    if rest_spread_excess is not None and allow_rule_exceptions:
+    if zero_proven and rest_spread_excess is not None:
+        balance_minimum = balance_proof_seconds = 0
+        balance_strict = True
+    elif rest_spread_excess is not None and allow_rule_exceptions:
         # 連休の回数の差も「見つけられなかった」では破らない。中間ルールの中では一番最後
         # （連休なし・夜勤の端数は固定済み。連勤・日勤の種類の例外0件の範囲で先に確かめる）。
         strict = model.new_bool_var('rest_balance_without_exceptions')
@@ -1100,6 +1141,14 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             return ((exceptions_of(errors) * (n + 1) * isolated_unit
                      + balance_of(a) * isolated_unit + isolated_count(p, a)) * streak_unit
                     + streak_count(p, a))
+    if zero_proven:
+        # まとめて確認した時間は最後の段階だけに計上する。上位の例外と連休差もこの式に含む。
+        isolated_proof_seconds = zero_seconds
+        isolated_scope_value = 0
+        isolated_minimum = 0 if isolated else None
+        streak_minimum = 0 if rest_streaks else None
+        model.add(isolated_scope <= 0)
+    elif isolated_scope is not None:
         model.minimize(isolated_scope)
         if initial_assignments is not None:
             for (sid, d, shift), variable in x.items():
@@ -1110,7 +1159,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         proof.parameters.num_search_workers = SEARCH_WORKERS
         proof_status = proof.solve(model)
         model.clear_hints()
-        isolated_proof_seconds = proof.wall_time
+        isolated_proof_seconds = proof.wall_time + zero_seconds
         if proof_status == cp_model.OPTIMAL or (proof_status == cp_model.FEASIBLE and proof.objective_value == 0):
             isolated_scope_value = int(round(proof.objective_value))
             isolated_minimum = int(proof.value(sum(isolated))) if isolated else None
@@ -1123,7 +1172,7 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     'boundaryComplete': p['boundaryComplete'],
                     'search': {'stages': [], 'done': False, 'continueRecommended': True, 'resume': None, 'reason': 'rest_streak_unconfirmed' if rest_streaks else 'isolated_work_unconfirmed'},
                     'explanation': ('3連休までのルールを守れるか' if rest_streaks else '1日だけの出勤を避けられるか') + '、時間内に確認できませんでした。不可能と判定したわけではありません。'}
-        seconds = max(.000001, seconds - isolated_proof_seconds)
+        seconds = max(.000001, seconds - proof.wall_time)
     if has_priority:
         model.minimize(priority)
         if initial_priority is not None:
