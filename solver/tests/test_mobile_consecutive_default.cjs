@@ -8,9 +8,8 @@ const current={schemaVersion:4,savedTables:[],staff,schedules:{'2026-10':{assign
  assert(!body.text.includes('2日以上続く公休を1回'));
  assert(!body.text.includes('残業合計を増やさず'));
  assert(!body.text.includes('自動：夜勤あり'));
- assert(body.text.includes('連勤上限未指定は3日'));
  const form=body.all('form')[0],cons=form.all('label').find(e=>e.text.startsWith('連勤上限')).all('input')[0];
- assert.equal(cons.value,'');assert.equal(cons.attributes.required,undefined);
+ assert.equal(cons.attributes.placeholder,'自動（3日）');assert.equal(cons.value,'');assert.equal(cons.attributes.required,undefined);
  form.onsubmit({preventDefault(){}});assert.equal(h.get('data.staff[0].maxConsecutive'),0);
  h.eval("editStaff(data.staff[0])");const f=body.all('form')[0],c=f.all('label').find(e=>e.text.startsWith('連勤上限')).all('input')[0];c.value='4';f.onsubmit({preventDefault(){}});assert.equal(h.get('inputData().p.staff.find(s=>s.nightShiftType===\"all\").maxConsecutive'),4);
  // 旧版の未指定は2/5日で確定し、新しく作成した表は3日で残す。

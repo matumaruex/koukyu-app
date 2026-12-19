@@ -15,7 +15,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
   h.eval(`editStaff(data.staff[${index}])`);
   const body=h.nodes['dialog-body'];
   assert(!body.all('label').some(l=>l.text.includes('夜勤は連続出勤日数に含めない')));
-  assert(body.text.includes('夜勤は数えない'));
+  assert(body.text.includes('夜勤除く'));
   body.all('form')[0].onsubmit({preventDefault(){}});
  }
  // 旧個人設定は書き換えず、いずれの値でも共通ルールを送る。

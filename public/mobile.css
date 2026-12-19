@@ -391,3 +391,24 @@ dialog.landscape-dialog{position:fixed;inset:0;margin:0;width:100vw;width:100dvw
 
 /* 表に出ている勤務と別の勤務が固定されているマス */
 .month-table td.lock-conflict{outline:2px dashed #ad271c;outline-offset:-2px}
+
+/* 職員の編集。前期・希望入力と共用のダイアログには適用しない。 */
+.staff-settings .dialog-heading h2{overflow-wrap:anywhere}
+.staff-settings .dialog-heading button{flex:none}
+.staff-basics summary,.staff-group h3{font-size:15px;font-weight:700;color:#f2c55c;letter-spacing:.06em}
+.staff-basics{margin:4px 0 0}
+.staff-basics summary{line-height:24px;min-height:38px;padding:7px 0}
+.staff-group h3{display:flex;align-items:center;gap:12px;margin:6px 0 4px}
+.staff-group h3::after{content:"";flex:1;border-top:1px solid rgba(226,178,60,.36)}
+.staff-settings .field,.staff-days{display:grid;grid-template-columns:32% minmax(0,1fr);align-items:center;gap:6px;margin:4px 0;font-size:14px}
+.staff-settings .field small{display:block;color:#c4cee8;font-size:12px}
+.staff-settings .field input,.staff-settings .field select,.staff-days>select{min-width:0;width:100%;min-height:36px;padding:5px 7px;scroll-margin-bottom:74px}
+.staff-days{grid-template-columns:32% minmax(64px,1fr) auto minmax(78px,1fr)}
+.staff-days .field{display:contents}
+.staff-days>select{border:1px solid rgba(226,178,60,.45);border-radius:7px;color:#f3e6c4;background:#0f1d3d;font-size:16px}
+.staff-settings input::placeholder{color:#bfcbe6;opacity:1}
+.staff-settings .check{font-size:14px;margin:1px 0;gap:9px;cursor:pointer;scroll-margin-bottom:74px}
+.staff-settings .dialog-save{position:sticky;bottom:-16px;z-index:1;margin-top:10px;padding:9px 0 12px}
+.staff-settings .dialog-save p:empty{display:none}
+.staff-settings .dialog-save button{margin:0;min-height:42px;font-size:16px}
+@media(max-width:380px){.staff-settings .staff-guide{grid-template-columns:3em minmax(0,1fr)}}

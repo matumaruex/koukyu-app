@@ -6,7 +6,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  {id:'a',name:'職員A',type:'full',monthlyDaysOff:9,fixedDaysOff:true,nightShiftType:'all',maxConsecutive:3},
  {id:'b',name:'職員B',type:'part',monthlyDaysOff:11,nightShiftType:'none',startTime:'09:00',endTime:'17:00'}],
  schedules:{'2026-10':{requests:{a:[6,8]},assignments:{},history:{a:Array(5).fill('off')}}}};
-function checkbox(h){const label=h.nodes['dialog-body'].all('label').find(e=>e.text.includes('1日だけの出勤を避ける（公→出勤→公）'));assert(label);return label.all('input')[0];}
+function checkbox(h){const label=h.nodes['dialog-body'].all('label').find(e=>e.text.includes('1日だけの出勤を避ける'));assert(label);return label.all('input')[0];}
 const submit=h=>h.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});
 (async()=>{
  const h=harness(null,{current:raw});assert.equal(h.get('data.staff[0].avoidIsolatedWork'),false);assert(!Object.hasOwn(h.get('inputData().p.staff[0]'),'avoidIsolatedWork'));

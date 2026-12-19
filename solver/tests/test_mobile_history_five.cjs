@@ -13,6 +13,31 @@ const marks={early:'A',late:'B',night:'S',nightOff:'ー',off:'公',overtime:'残
 function paint(h,i,value){mode(h).value=value;mode(h).onchange();cells(h)[i].click();}
 function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('span').at(-1).text!==marks[value])paint(h,i,value);});}
 (async()=>{
+ // 夜勤入力は前期の空欄だけを補完する。補完後も一つずつ変更・保存できる。
+ {
+  const fresh=()=>{const h=harness(null,{current:raw});h.eval("delete schedule().history.a;editHistory('a')");return h;};
+  const shown=h=>cells(h).map(c=>c.all('span').at(-1).text);
+  const h=fresh();
+  paint(h,1,'night');
+  assert.deepEqual(shown(h),['・','S','ー','公','・']);
+  paint(h,1,'night');
+  assert.deepEqual(shown(h),['・','・','ー','公','・']);
+  paint(h,2,'late');paint(h,3,'early');paint(h,1,'night');
+  assert.deepEqual(shown(h),['・','S','B','A','・']);
+  paint(h,0,'early');paint(h,4,'off');
+  await h.click('入力完了');
+  assert.deepEqual(h.get('history().a'),['early','night','late','early','off']);
+  assert.deepEqual(h.get('schedule().assignments'),{});
+  for(const [i,expect] of [[3,['・','・','・','S','ー']],[4,['・','・','・','・','S']]]){
+   const edge=fresh();paint(edge,i,'night');assert.deepEqual(shown(edge),expect);
+  }
+  const mixed=fresh();paint(mixed,1,'early');paint(mixed,0,'night');
+  assert.deepEqual(shown(mixed),['S','A','公','・','・']);
+  const old=harness(null,{current:raw});old.ctx.editHistory('a');
+  paint(old,1,'early');paint(old,2,'night');paint(old,0,'night');
+  await old.click('入力完了');
+  assert.deepEqual(old.get('history().a'),['late','overtime','night','nightOff','off','nightOff','off']);
+ }
  // 前期だけの例外は保存可。入力・旧表・印刷・横表示でも該当箇所を表示する。
  {
   const e=harness(null,{current:raw});

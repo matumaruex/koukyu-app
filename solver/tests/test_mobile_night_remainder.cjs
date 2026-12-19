@@ -11,15 +11,15 @@ const box=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.includes(
  const h=harness(null,{current:raw});
  const before=h.get('inputData().signature');
  h.eval("setTab('staff');editStaff(data.staff[0])");
- const label=box(h,'多いほうの回数を優先');assert(label);assert.equal(label.hidden,false);
+ const label=box(h,'夜勤の端数を優先');assert(label);assert.equal(label.hidden,false);
  label.children[0].checked=true;h.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});
  assert.equal(h.get('data.staff[0].nightRemainderPriority'),true);
  h.eval("setTab('schedule')");
  assert.equal(h.get('inputData().p.staff[0].nightRemainderPriority'),true);assert.notEqual(h.get('inputData().signature'),before);
  assert(h.get('inputData().signature').startsWith('rules-3.123:'));
- h.eval("editStaff(data.staff[2])");assert.equal(box(h,'多いほうの回数を優先').hidden,true);
+ h.eval("editStaff(data.staff[2])");assert.equal(box(h,'夜勤の端数を優先').hidden,true);
  h.eval("editStaff(data.staff[0])");const night=h.nodes['dialog-body'].all('select').find(s=>s.children.some(o=>o.text==='いつでも可'));
- night.value='none';night.onchange();assert.equal(box(h,'多いほうの回数を優先').hidden,true);
+ night.value='none';night.onchange();assert.equal(box(h,'夜勤の端数を優先').hidden,true);
  h.nodes['dialog-body'].all('form')[0].onsubmit({preventDefault(){}});assert.equal(h.get('data.staff[0].nightRemainderPriority'),false);
  assert.throws(()=>h.ctx.checkBackup({staff:[{...raw.staff[0],nightRemainderPriority:'yes'}],schedules:{}}));
 
