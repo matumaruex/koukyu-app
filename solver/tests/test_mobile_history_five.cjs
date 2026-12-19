@@ -8,9 +8,9 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  {id:'b',name:'職員B',type:'part',monthlyDaysOff:11,nightShiftType:'none',startTime:'09:00',endTime:'17:00',maxDaysPerWeek:1}],
  schedules:{'2026-10':{requests:{a:[7]},assignments:{},history:{a:oldHistory}}}};
 const cells=h=>h.nodes['dialog-body'].all('button').filter(e=>e.attributes['data-history-day']!==undefined);
-const mode=h=>h.nodes['dialog-body'].all('select')[0];
+const mode=h=>h.nodes['dialog-body'].all('div').find(e=>e.className==='input-buttons');
 const marks={early:'A',late:'B',night:'S',nightOff:'ー',off:'公',overtime:'残',part:'P'};
-function paint(h,i,value){mode(h).value=value;mode(h).onchange();cells(h)[i].click();}
+function paint(h,i,value){mode(h).children.find(b=>b.value===value).click();cells(h)[i].click();}
 function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('span').at(-1).text!==marks[value])paint(h,i,value);});}
 (async()=>{
  // 夜勤入力は前期の空欄だけを補完する。補完後も一つずつ変更・保存できる。
@@ -31,6 +31,9 @@ function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('sp
   for(const [i,expect] of [[3,['・','・','・','S','ー']],[4,['・','・','・','・','S']]]){
    const edge=fresh();paint(edge,i,'night');assert.deepEqual(shown(edge),expect);
   }
+  const erase=fresh();paint(erase,0,'night');paint(erase,1,'clear');
+  assert.deepEqual(shown(erase),['S','・','公','・','・']);
+  cells(erase)[2].click();assert.deepEqual(shown(erase),['S','・','・','・','・']);
   const mixed=fresh();paint(mixed,1,'early');paint(mixed,0,'night');
   assert.deepEqual(shown(mixed),['S','A','公','・','・']);
   const old=harness(null,{current:raw});old.ctx.editHistory('a');
@@ -77,7 +80,7 @@ function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('sp
   assert.deepEqual(e.get("historyNightConflicts(['off','nightOff','early','off','night']).map(c=>c.day)"),[-3,-2]);
  }
  const h=harness(null,{current:raw});h.ctx.editHistory();assert.equal(h.get('state.tab'),'requests');assert(!h.nodes.dialog.open);h.ctx.editHistory('a');
- assert.equal(cells(h).length,5);assert.equal(h.nodes['dialog-body'].all('select').length,1);
+ assert.equal(cells(h).length,5);assert.equal(h.nodes['dialog-body'].all('select').length,0);
  assert.deepEqual(cells(h).map(b=>b.all('span').at(-1).text),['公','A','S','ー','公']);
  assert(cells(h)[0].attributes['aria-label'].includes('10月11日'));assert(cells(h)[4].attributes['aria-label'].includes('10月15日'));assert(!cells(h).some(b=>b.attributes['aria-label'].includes('10月10日')));
  paint(h,0,'late');await h.click('入力完了');h.ctx.editHistory('b');
