@@ -21,7 +21,14 @@ function selectEdit(h,shift,fixed,landscape=false){
   h.nodes['dialog-body'].all('td').find(e=>e.attributes.role==='button').click();
  }else h.eval('editShift(data.staff[0],1)');
  const body=h.nodes['dialog-body'];
- body.all('select')[0].value=shift;
+ const selected=()=>body.all('button').filter(b=>b.attributes['aria-pressed']==='true').map(b=>b.value);
+ assert.deepEqual(selected(),[state(h)[0]]);
+ assert.equal(body.all('select').length,0);
+ assert(!body.all('button').some(b=>['clear','part','overtime'].includes(b.value)));
+ const before=state(h);
+ body.all('button').find(b=>b.value===shift).click();
+ assert.deepEqual(selected(),[shift]);
+ assert.deepEqual(state(h),before);
  body.all('input').find(e=>e.type==='checkbox').checked=fixed;
  return body;
 }
@@ -41,7 +48,7 @@ function fail(h,key){
   const body=selectEdit(h,shift,fixed,landscape);
   await h.click('変更を反映');
   assert(h.nodes.dialog.open&&body.text.includes('勤務と固定を保存できませんでした'));
-  assert.equal(body.all('select')[0].value,shift);
+  assert.equal(body.all('button').find(b=>b.value===shift).attributes['aria-pressed'],'true');
   assert.equal(body.all('input').find(e=>e.type==='checkbox').checked,fixed);
   assert.deepEqual(h.get('data'),before);assert.deepEqual([...h.values],saved);
   assert.equal(h.calls.length,0);assert.deepEqual(state(reopen(h)),original);

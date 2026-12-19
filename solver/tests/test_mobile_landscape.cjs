@@ -55,7 +55,7 @@ const body=h=>h.nodes['dialog-body'];
  const editing=start();open(editing);await editing.click('文字を大きく');
  const cell=()=>body(editing).all('td').find(td=>td.attributes.role==='button');
  cell().click();await editing.click('閉じる');assert(body(editing).className.includes('landscape-enlarged'));
- cell().click();body(editing).all('select')[0].value='late';await editing.click('変更を反映');
+ cell().click();body(editing).all('button').find(b=>b.value==='late').click();await editing.click('変更を反映');
  assert.equal(editing.get('schedule().assignments.a[1]'),'late');
  assert(body(editing).className.includes('landscape-enlarged'));assert.equal(cell().text,'B');
 
@@ -65,7 +65,7 @@ const body=h=>h.nodes['dialog-body'];
  open(checking);await checking.click('文字を大きく');
  const edit=async shift=>{
   body(checking).all('td').find(td=>td.attributes.role==='button').click();
-  body(checking).all('select')[0].value=shift;
+  body(checking).all('button').find(b=>b.value===shift).click();
   await checking.click('変更を反映');await new Promise(setImmediate);
  };
  const label=()=>body(checking).all('button').find(b=>b.className==='landscape-notice-button')?.text;
@@ -129,7 +129,7 @@ const body=h=>h.nodes['dialog-body'];
  const legend=marks.nodes.view.text;for(const phrase of ['記号・ルールの説明','残 通し7:00','S 夜勤','ー 明け','公 公休'])assert(!legend.includes(phrase),phrase);
  open(marks);assert.deepEqual(symbols(body(marks).all('table')[0]),expected);await marks.click('閉じる');
  marks.eval("editHistory('a')");const historyOptions=body(marks).all('button').map(e=>e.attributes['aria-label']);for(const label of ['残（通し）','S（夜勤）','ー（明け）','公（公休）'])assert(historyOptions.includes(label));await marks.click('閉じる');
- marks.eval("editShift(data.staff[0],1)");assert(body(marks).all('option').some(e=>e.text==='残（通し）'));await marks.click('閉じる');
+ marks.eval("editShift(data.staff[0],1)");assert(body(marks).all('button').some(e=>e.attributes['aria-label']==='残（通し）'));await marks.click('閉じる');
  marks.eval("editRequests('a')");const requestMarks=body(marks).all('span').filter(e=>e.className==='request-mark').map(e=>e.text);assert(requestMarks.includes('残'));assert(requestMarks.includes('S'));assert(requestMarks.includes('公'));await marks.click('閉じる');
  assert(marks.ctx.solverIssues(['職員1のA残の回数'],marks.get('inputData().map')).items[0].includes('作成時の職員Aの残の回数'));
  assert.deepEqual(marks.get('data'),markData);assert.equal(marks.get('inputData().signature'),markSignature);assert.deepEqual([...marks.values],markStorage);assert.equal(marks.calls.length,0);

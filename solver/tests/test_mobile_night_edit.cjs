@@ -15,7 +15,7 @@ const pins=h=>h.get('schedule().locked.a');
 async function edit(h,day,shift,fixed){
  h.eval('editShift(data.staff[0],'+day+')');
  const d=h.nodes['dialog-body'];
- if(shift!==undefined)d.all('select')[0].value=shift;
+ if(shift!==undefined)d.all('button').find(b=>b.value===shift).click();
  if(fixed!==undefined)d.all('input').find(e=>e.type==='checkbox').checked=fixed;
  await h.click('変更を反映');await new Promise(setImmediate);
 }
@@ -26,7 +26,7 @@ async function edit(h,day,shift,fixed){
   const dialog=end.nodes['dialog-body'];
   assert(dialog.text.includes('次期の勤務には自動で反映されません'));
   assert(dialog.text.includes('前期の表から取り込む'));
-  dialog.all('select')[0].value='night';
+  dialog.all('button').find(b=>b.value==='night').click();
   await end.click('変更を反映');await new Promise(setImmediate);
   end.eval('saveTableDialog()');await end.click('保存する');
   end.eval("changePeriod(1);setTab('requests')");

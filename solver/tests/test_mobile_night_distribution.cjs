@@ -111,7 +111,7 @@ const storedTables=h=>({current:JSON.parse(h.values.get(dataKey)),stored:{[workK
  setWorkingTable(edited,clustered);
  assert(edited.nodes.view.text.includes(`${gapLabel}：2日`));
  edited.eval("applyShiftEdit(data.staff[0],4,'off',false);applyShiftEdit(data.staff[3],1,'off',false);applyShiftEdit(data.staff[0],1,'night',false);editShift(data.staff[3],4)");
- edited.nodes['dialog-body'].all('select')[0].value='night';
+ edited.nodes['dialog-body'].all('button').find(b=>b.value==='night').click();
  await edited.click('変更を反映');
  await new Promise(setImmediate);
  assert.equal(edited.calls[0].action,'validate');
