@@ -507,12 +507,37 @@ function requestChoices(st){
  }
  return choices;
 }
-function toggleRequest(id,day,kind){const s=schedule(),before=clone(s),remove=requestAt(id,day)===kind;
+// 先に記号を選び、日付を続けて押せる共通の入力ボタン。
+function inputButtons(label,entries,selected,onPick){
+ const box=el('div',undefined,'input-buttons');
+ box.setAttribute('role','group');
+ box.setAttribute('aria-label',label);
+ for(const [kind,title] of [...entries,['clear','消す']]){
+  const exclude=kind.startsWith('exclude-'),key=exclude?kind.slice(8):kind;
+  const mark=key==='clear'?'消す':key==='paidLeave'?'有給':title==='希望休'?'希望休':
+   key==='nightOff'?'明':SHIFT[key];
+  const text=(exclude?'×':'')+mark+(title.includes('※')?'※':'');
+  const b=button(text,()=>{
+   for(const item of box.children)item.setAttribute('aria-pressed',String(item===b));
+   onPick(kind);
+  });
+  b.value=kind;
+  b.setAttribute('aria-label',title);
+  b.setAttribute('title',title);
+  b.setAttribute('aria-pressed',String(kind===selected));
+  if(title.includes('※'))b.setAttribute('data-exception','true');
+  box.append(b);
+ }
+ return box;
+}
+function toggleRequest(id,day,kind){const s=schedule(),before=clone(s),remove=kind==='clear'||requestAt(id,day)===kind;
  const previous=exclusionsAt(id,day);
- if(kind.startsWith('exclude-')?requestAt(id,day):previous.length)return false;
- if(kind.startsWith('exclude-')){
+ const clear=kind==='clear',excluding=kind.startsWith('exclude-');
+ if(clear&&!previous.length&&!requestAt(id,day))return true;
+ if(!clear&&(excluding?requestAt(id,day):previous.length))return false;
+ if(excluding||clear&&previous.length){
   const shift=kind.slice(8);
-  const next=previous.includes(shift)?previous.filter(k=>k!==shift):[...previous,shift].sort();
+  const next=clear?[]:previous.includes(shift)?previous.filter(k=>k!==shift):[...previous,shift].sort();
   if(next.length){
    s.excludedShifts??={};s.excludedShifts[id]??={};s.excludedShifts[id][day]=next;
   }else{
@@ -540,11 +565,19 @@ function editRequests(id){
  state.reqStaff=id;const period=key(),choices=requestChoices(st),negative=exclusionChoices(st);
  if(!choices.some(([v])=>v===state.requestType))state.requestType='off';
  const d=modal(st.name+'さんの希望入力');d.className='staff-edit-dialog request-edit-dialog';$('dialog').classList.add('staff-dialog-shell');
- const counts=el('p','','request-counts'),mode=select(choices,state.requestType),calendarBox=el('div'),profile=el('p','','muted'),error=el('p','','danger');error.setAttribute('role','alert');
- const hint=el('p','','small'),switchMode=button('除外希望を入力',()=>{
-  const excluding=!state.requestType.startsWith('exclude-'),entries=excluding?negative:choices;
-  mode.replaceChildren(...entries.map(([v,t])=>option(v,t)));
-  state.requestType=mode.value=entries[0][0];error.textContent='';draw();
+ const counts=el('p','','request-counts'),mode=el('div'),calendarBox=el('div'),profile=el('p','','muted'),error=el('p','','danger');error.setAttribute('role','alert');
+ let excluding=false;
+ function showButtons(){
+  mode.replaceChildren(inputButtons(excluding?'除外希望':'希望勤務',excluding?negative:choices,state.requestType,kind=>{
+   if(!valid())return;
+   state.requestType=kind;error.textContent='';draw();
+  }));
+ }
+ const switchMode=button('除外希望を入力',()=>{
+  if(!valid())return;
+  excluding=!excluding;
+  state.requestType=(excluding?negative:choices)[0][0];
+  error.textContent='';showButtons();draw();
  },'secondary wide');
  const valid=()=>{if(key()===period&&data.staff.some(s=>s.id===id))return true;$('dialog').close();return false;};
  const leave=input('checkbox',''),leaveLabel=el('label','長期休暇（今期だけ公休の比較から外す）','check request-leave');
@@ -555,21 +588,17 @@ function editRequests(id){
   if(!valid())return;const s=schedule(),off=(s.requests[id]||[]).length,paid=(s.paidLeave?.[id]||[]).length,work=Object.values(s.shiftRequests?.[id]||{}),night=work.filter(v=>v==='night').length;
   leave.checked=(s.fairnessExcludedStaff||[]).includes(id);
   counts.textContent=`希望休：${off-paid}日 ／ 有給：${paid}日 ／ 希望出勤：${work.length-night}日 ／ 希望夜勤：${night}日 ／ 除外：${Object.keys(s.excludedShifts?.[id]||{}).length}日`;
-  const excluding=state.requestType.startsWith('exclude-');
-  mode.setAttribute('data-exception',String(requestOverride(st,null,state.requestType)));
   switchMode.textContent=excluding?'通常の希望に戻る':'除外希望を入力';
-  hint.textContent=excluding?'勤務を選んで日付を押すと除外します。同じ日に複数指定でき、同じ指定を押すと解除します。Aと残、公休と明け（明）は別です。':'×は除外希望です。公休表では赤い点線で示します。';
   const otProfile=st.type!=='part'&&(st.canOvertime||work.includes('overtime'))?overtimeProfile(st):null;
   profile.hidden=!otProfile?.proportional;profile.textContent=otProfile?.proportional?`今期の出勤できる日数は${otProfile.available}日です。残は月${otProfile.cap}回まで。${st.canOvertime?'残業は出勤日数の比率で比べます。':''}`:'';
-  calendarBox.replaceChildren(requestCalendar(id,state.requestType,day=>{if(!valid())return;if(excluding&&requestAt(id,day)||!excluding&&exclusionsAt(id,day).length){
+  calendarBox.replaceChildren(requestCalendar(id,state.requestType,day=>{if(!valid())return;if(state.requestType!=='clear'&&(excluding&&requestAt(id,day)||!excluding&&exclusionsAt(id,day).length)){
    error.textContent=dateLabel(day)+'は'+(excluding?'通常の希望':'除外希望')+'を先に解除してください。';return;
   }
   const ok=toggleRequest(id,day,state.requestType);error.textContent=ok?'':state.storageError;draw(day);}));
   if(focusDay)calendarBox.querySelector?.(`[data-request-day="${focusDay}"]`)?.focus({preventScroll:true});
  }
- mode.onchange=()=>{if(!valid())return;state.requestType=mode.value;error.textContent='';draw();};
  d.append(counts);if(!staffIncluded(id))d.append(el('p','今期対象外','muted'));
- d.append(switchMode,field('入力する希望',mode),hint,error,calendarBox,profile,leaveLabel,complete);draw();
+ showButtons();d.append(switchMode,mode,error,calendarBox,profile,leaveLabel,complete);draw();
 }
 function renderRequests(view){
  const c=card('希望・前期');c.classList.add('staff-card','requests-card');
@@ -1799,7 +1828,10 @@ finally{if(tableCheck===check)tableCheck=null;render();if(schedule()===s&&identi
 function editHistory(id){
  if(!id){$('dialog').close();setTab('requests');return;}const st=data.staff.find(s=>s.id===id);if(!st)return;
  const period=key(),initial=[...(historyValues(id)||Array(5).fill(''))],draft=[...initial],d=modal(st.name+'さんの前期入力');d.className='staff-edit-dialog request-edit-dialog history-edit-dialog';$('dialog').classList.add('staff-dialog-shell');
- if(!Object.hasOwn(SHIFT,state.historyType))state.historyType='off';const counts=el('p','','request-counts'),mode=select(Object.entries(LONG),state.historyType),calendarBox=el('div'),error=el('p','','danger');error.setAttribute('role','alert');
+ if(!Object.hasOwn(SHIFT,state.historyType))state.historyType='off';const counts=el('p','','request-counts'),mode=inputButtons('前期の勤務',Object.entries(LONG),state.historyType,kind=>{
+  if(!valid())return;
+  state.historyType=kind;error.textContent='';draw();
+ }),calendarBox=el('div'),error=el('p','','danger');error.setAttribute('role','alert');
  const changed=()=>JSON.stringify(draft)!==JSON.stringify(initial),valid=()=>{if(key()===period&&data.staff.some(s=>s.id===id))return true;$('dialog').close();return false;};closeGuard=()=>!changed()||confirm('保存していない入力があります。閉じると入力が消えます。閉じますか？');
  const warning=el('p','','danger'),range=el('p','','request-counts');
  let size=5;
@@ -1821,17 +1853,16 @@ function editHistory(id){
   for(let i=0;i<size;i++)grid.append(el('span','日月火水木金土'[dateAt(i+1-size).getUTCDay()],'weekday'));
   for(let i=0;i<size;i++){const dt=dateAt(i+1-size),value=draft[offset+i],cell=button(String(dt.getUTCDate()),()=>{if(!valid())return;
    const index=offset+i;
-   draft[index]=value===mode.value?'':mode.value;
+   draft[index]=state.historyType==='clear'||value===state.historyType?'':state.historyType;
    if(draft[index]==='night'){
     if(draft[index+1]==='')draft[index+1]='nightOff';
     if(draft[index+2]==='')draft[index+2]='off';
    }
-   error.textContent='';draw(i);},value?'history-entered':'');cell.setAttribute('data-history-day',String(i));cell.setAttribute('aria-label',dateLabel(i+1-size)+'：'+(LONG[value]||'未入力'));cell.setAttribute('aria-pressed',value===mode.value?'true':'false');if(i===0)cell.prepend(el('small',`${dt.getUTCMonth()+1}月`));cell.append(el('span',SHIFT[value]||'・','request-mark'));grid.append(cell);}
+   error.textContent='';draw(i);},value?'history-entered':'');cell.setAttribute('data-history-day',String(i));cell.setAttribute('aria-label',dateLabel(i+1-size)+'：'+(LONG[value]||'未入力'));cell.setAttribute('aria-pressed',value===state.historyType?'true':'false');if(i===0)cell.prepend(el('small',`${dt.getUTCMonth()+1}月`));cell.append(el('span',SHIFT[value]||'・','request-mark'));grid.append(cell);}
   calendarBox.replaceChildren(grid);if(focusDay!==undefined)calendarBox.querySelector?.(`[data-history-day="${focusDay}"]`)?.focus({preventScroll:true});
  }
- mode.onchange=()=>{if(!valid())return;state.historyType=mode.value;draw();};
  const complete=button('入力完了',()=>{if(!valid())return;if(draft.some(v=>!Object.hasOwn(SHIFT,v))){error.textContent='5日分をすべて選んでください。';return;}if(changed()){const before=clone(data);prepareWorkSnapshots();schedule().history??={};schedule().history[id]=[...draft];if(!save()){data=before;error.textContent=state.storageError||'保存できませんでした。';render();return;}}closeGuard=null;$('dialog').close();render();toast(st.name+'さんの前期勤務を保存しました');},'primary wide');
- d.append(counts,range);if(!staffIncluded(id))d.append(el('p','今期対象外','muted'));d.append(field('入力する勤務',mode),calendarBox,warning,error,complete);draw();
+ d.append(counts,range);if(!staffIncluded(id))d.append(el('p','今期対象外','muted'));d.append(mode,calendarBox,warning,error,complete);draw();
 }
 
 function historyImportDialog(){const d=modal('前期の表を選ぶ'),date=new Date(Date.UTC(state.year,state.month-2,1)),previous=key(date.getUTCFullYear(),date.getUTCMonth()+1),records=data.savedTables.filter(r=>r.period===previous);d.append(el('p','手入力済みの職員は変更しません。未入力の職員だけ、前期の勤務を取り込みます。入力画面には直前5日分を表示します。それ以前の夜勤・明け・公休の並びに確認が必要な場合は7日分を表示します。','muted'));if(!records.length){d.append(el('p','直前の期間の保存表がありません。'),button('入力一覧に戻る',()=>editHistory(),'wide'));return;}const choice=select(records.map(r=>[r.id,r.name]),records[records.length-1].id),error=el('p','','danger');d.append(field('保存した表',choice),error,button('未入力の人だけ取り込む',()=>{const record=records.find(r=>r.id===choice.value),s=schedule(),result=RosterStorage.takeHistory(record,key(),activeStaff(),s.history,SHIFT);if(!result.added){error.textContent='取り込める未入力の職員はいません。';return;}

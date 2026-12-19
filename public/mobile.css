@@ -414,7 +414,14 @@ dialog.landscape-dialog{position:fixed;inset:0;margin:0;width:100vw;width:100dvw
 @media(max-width:380px){.staff-settings .staff-guide{grid-template-columns:3em minmax(0,1fr)}}
 
 /* 希望勤務で職員設定を上書きする日 */
-.request-edit-dialog .field select[data-exception=true]{border-color:#ffac66;color:#ffc793}
+/* 希望・除外・前期で共通の入力ボタン */
+.input-buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:9px 0}
+.request-edit-dialog .input-buttons button{min-height:36px;padding:4px 1px;font-size:15px;font-weight:700;color:#f3e6c4;background:#0f1d3d;border:1px solid #62759d}
+.input-buttons button:nth-child(7):last-child{grid-column:span 2}
+.request-edit-dialog .input-buttons [data-exception=true]{border-color:#ffac66;color:#ffc793}
+.request-edit-dialog .input-buttons [value=clear]{border-style:dashed;color:#d9e4fa}
+.request-edit-dialog .input-buttons button[aria-pressed=true]{background:#f2c55c;color:#1d2540;border:1px solid #ffe29b;box-shadow:inset 0 -3px #bd892c}
+.request-edit-dialog .input-buttons button[value=clear][aria-pressed=true]{background:#ffccba;border-color:#ffa78a;box-shadow:inset 0 -3px #c56543}
 .request-calendar button[data-request-exception]{position:relative;box-shadow:inset 0 0 0 1.5px #ffbd85}
 .request-calendar button[data-request-exception=entered]{box-shadow:inset 0 0 0 2px #ffac66}
 .request-edit-dialog .request-calendar button .request-exception-mark{position:absolute;right:2px;bottom:2px;top:auto;left:auto;font-size:10px;line-height:1}

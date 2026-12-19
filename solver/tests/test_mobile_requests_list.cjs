@@ -9,13 +9,30 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[4,4,4],maxReducedSundays:0}}};
 function start(options={}){const h=harness(null,{current:raw,...options});h.eval("setTab('requests')");return h;}
 const day=(h,d)=>h.nodes['dialog-body'].all('button').find(e=>e.attributes['data-request-day']===String(d));
-const mode=h=>h.nodes['dialog-body'].all('select')[0];
+const mode=h=>h.nodes['dialog-body'].all('div').find(e=>e.className==='input-buttons');
 const leave=h=>h.nodes['dialog-body'].all('label').find(e=>e.text.startsWith('長期休暇')).all('input')[0];
 const row=(h,id)=>h.nodes.view.all('div').find(e=>e.className?.startsWith('staff-row')&&e.text.includes('職員'+id));
 (async()=>{
+ const clear=start();clear.ctx.editRequests('b');
+ const pick=k=>mode(clear).children.find(b=>b.value===k).click();
+ assert.equal(clear.nodes['dialog-body'].all('select').length,0);
+ assert(!clear.nodes['dialog-body'].text.includes('×は除外希望'));
+ pick('paidLeave');day(clear,6).click();pick('clear');
+ for(const d of [6,7,8])day(clear,d).click();
+ assert.equal(clear.get("requestCount('b')"),1);
+ assert.equal(clear.get("requestAt('b',9)"),'night');
+ await clear.click('除外希望を入力');
+ assert(!clear.nodes['dialog-body'].text.includes('勤務を選んで日付'));
+ for(const k of ['exclude-night','exclude-early']){pick(k);day(clear,11).click();}
+ assert.equal(clear.get("exclusionsAt('b',11).length"),2);
+ pick('clear');day(clear,11).click();
+ assert.deepEqual(clear.get("exclusionsAt('b',11)"),[]);
+ assert.equal(mode(clear).children.find(b=>b.attributes['aria-pressed']==='true').value,'clear');
+ await clear.click('通常の希望に戻る');
+ assert.equal(mode(clear).children[0].attributes['aria-pressed'],'true');
  const ex=start();ex.ctx.editRequests('b');await ex.click('除外希望を入力');
  for(const kind of ['night','overtime']){
-  mode(ex).value='exclude-'+kind;mode(ex).onchange();day(ex,12).click();
+  mode(ex).children.find(b=>b.value==='exclude-'+kind).click();day(ex,12).click();
  }
  assert.deepEqual(ex.get('Object.values(inputData().p.excludedShifts)[0][12]'),['night','overtime']);
  assert(ex.get('inputData().signature').startsWith('rules-3.123:'));
@@ -40,11 +57,11 @@ const row=(h,id)=>h.nodes.view.all('div').find(e=>e.className?.startsWith('staff
  const snapshot=h.get('schedule().workSnapshot'),assignments=h.get('schedule().assignments'),history=h.get('schedule().history');assert(snapshot);
  h.ctx.editRequests('b');day(h,10).click();assert(h.get('schedule().requests.b').includes(10));assert.equal(h.get('schedule().requestReviewed.b'),false);assert(row(h,'B').text.includes('希望中'));assert(h.nodes['dialog-body'].text.includes('希望休：2日'));
  // 希望の種類変更・置換・再クリック解除。すべての記号は種類にかかわらず表示する。
- mode(h).value='night';mode(h).onchange();day(h,10).click();assert(!h.get('schedule().requests.b').includes(10));assert.equal(h.get('schedule().shiftRequests.b[10]'),'night');assert(day(h,8).text.endsWith('A'));assert(h.nodes['dialog-body'].text.includes('希望夜勤：2日'));
+ mode(h).children.find(b=>b.value==='night').click();day(h,10).click();assert(!h.get('schedule().requests.b').includes(10));assert.equal(h.get('schedule().shiftRequests.b[10]'),'night');assert(day(h,8).text.endsWith('A'));assert(h.nodes['dialog-body'].text.includes('希望夜勤：2日'));
  day(h,10).click();assert.equal(h.get('schedule().shiftRequests.b[10]??null'),null);
  await h.click('入力完了');assert.equal(h.nodes.dialog.open,false);assert(row(h,'B').text.includes('希望済'));assert.equal(h.get('state.reqStaff'),'b');assert.deepEqual(h.get('schedule().assignments'),assignments);assert.deepEqual(h.get('schedule().workSnapshot'),snapshot);assert.deepEqual(h.get('schedule().history'),history);
  // パートにA/夜勤を提示しない。未入力の完了は希望なし。
- h.ctx.editRequests('a');assert.deepEqual(mode(h).children.map(e=>e.value),['off','paidLeave','part']);await h.click('入力完了');assert(row(h,'A').text.includes('希望済'));assert(h.nodes.view.text.includes('希望 2/2人'));
+ h.ctx.editRequests('a');assert.deepEqual(mode(h).children.map(e=>e.value),['off','paidLeave','part','clear']);await h.click('入力完了');assert(row(h,'A').text.includes('希望済'));assert(h.nodes.view.text.includes('希望 2/2人'));
  assert(!h.nodes.view.text.includes('公休表を作る'));
  // 長期休暇は従来の公休比較設定だけを今期に保存する。
  h.ctx.editRequests('b');const beforeLeaveSnapshot=h.get('schedule().workSnapshot'),checkbox=leave(h);assert.equal(checkbox.checked,false);checkbox.checked=true;checkbox.onchange();assert.equal(checkbox.checked,true);assert.equal(h.get('schedule().requestReviewed.b'),true);assert.deepEqual(h.get('schedule().workSnapshot'),beforeLeaveSnapshot);assert.deepEqual(h.get('schedule().history'),history);assert.deepEqual(h.get('schedule().fairnessExcludedStaff'),['c','b']);assert.deepEqual(h.get('schedule().requests.b'),[7]);assert.deepEqual(h.get('schedule().excludedStaff'),['c']);
