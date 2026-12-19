@@ -19,9 +19,9 @@ h.ctx.saved=h.get("RosterStorage.capture(data,key(),'保存した表','saved')")
 h.eval("data.staff[0].name='変更後';testSavedSnapshot(saved)");
 assert(h.nodes.view.text.includes('一人目：A10回・B0回'));
 h.ctx.rows={s0:row(2,1),s1:row(1,1),s2:row(6,0),s3:row(0,0)};
-h.eval('schedule().assignments=clone(rows)');
+h.eval('schedule().assignments=fullMonth(rows,days())');
 assert.equal(h.eval('abRatioNotice()'),null);
-h.eval(`schedule().meta={status:'FEASIBLE',signature:inputData().signature,
+h.eval(`schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',signature:inputData().signature,
   search:{reason:'placement_unconfirmed',unconfirmedStages:['placement']},
   workflow:{rounds:[{timeLimitReached:true}]}};render()`);
 const current=h.nodes.view.all('article').find(e=>e.id==='roster-result');

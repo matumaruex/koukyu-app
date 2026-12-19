@@ -5,7 +5,8 @@ const source=fs.readFileSync(path.join(__dirname,'../../public/mobile.js'),'utf8
 assert(!source.includes('function nightRestRequestControl'));
 assert(!source.includes('function setNightRestRequired'));
 assert(!source.includes('この職員の希望休は、できるだけ夜勤後にする'));
-const functions=['baseInputData','inputData','windowNightSignature','workInputSignature','metadata'].map(name=>source.split('\n').find(line=>line.startsWith(`function ${name}(`))).join('\n');
+const start=source.indexOf('function metadata(){');
+const functions=['baseInputData','inputData','windowNightSignature','workInputSignature'].map(name=>source.split('\n').find(line=>line.startsWith(`function ${name}(`))).join('\n')+'\n'+source.slice(start,source.indexOf('\n}',start)+2);
 const staff=[{id:'a',name:'職員A',type:'full',nightShiftType:'all',monthlyDaysOff:9},
  {id:'b',name:'職員B',type:'full',nightShiftType:'none',monthlyDaysOff:9},
  {id:'c',name:'職員C',type:'part',nightShiftType:'none',monthlyDaysOff:9},

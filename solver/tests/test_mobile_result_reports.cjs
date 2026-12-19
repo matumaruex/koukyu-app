@@ -13,7 +13,7 @@ const meta={status:'DRAFT',boundaryComplete:true,optimizationPolicy:'quality-fir
  exceptionCount:1,exceptionsProvenMinimum:false,staffingShortfallTotal:1,shortfallProvenMinimum:false,
  nightRestPreferences:{rule:'night-request-gap-1',unmet:[{staff:'s0',day:7}],minimumUnmetProven:false},
  allocation:{overtimeTotal:1,minimumOvertimeProven:false}};
-function start(){const h=harness(null,{current:raw});h.ctx.reportMeta=meta;h.eval("schedule().assignments={a:{'1':'early','2':'overtime','7':'off'},b:{'1':'night','2':'nightOff','3':'off'}};schedule().workSignature=inputData().signature;schedule().meta=clone(reportMeta);schedule().meta.signature=inputData().signature;render()");return h;}
+function start(){const h=harness(null,{current:raw});h.ctx.reportMeta=meta;h.eval("schedule().assignments=fullMonth({a:{'1':'early','2':'overtime','7':'off'},b:{'1':'night','2':'nightOff','3':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={...clone(reportMeta),tableSignature:JSON.stringify(schedule().assignments)};schedule().meta.signature=inputData().signature;render()");return h;}
 const node=(root,cls)=>root.all('section').find(e=>e.className.split(' ').includes(cls));
 const visible=root=>root.className==='print-only'?'':root.textContent+root.children.map(c=>typeof c==='object'&&c.children?visible(c):String(c)).join('');
 const h=start(),roster=h.nodes.view.all('article').find(e=>e.id==='roster-result');
@@ -51,7 +51,7 @@ assert(archived.text.includes('夜勤後にできなかった希望休'));assert
 assert.equal(saved.calls.length,0);
 
 // 問題がない表に注意欄を出さず、編集時の必須違反は要修正として表示する。
-const clean=start();clean.eval("schedule().meta={status:'VALID',signature:inputData().signature,boundaryComplete:true};render()");
+const clean=start();clean.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature,boundaryComplete:true};render()");
 assert(!node(clean.nodes.view,'result-attention'));assert(node(clean.nodes.view,'result-info'));
 clean.eval("schedule().meta={status:'INVALID',signature:inputData().signature,validationErrors:[{code:'request',staff:'s0',day:1}]};render()");
 const invalid=node(clean.nodes.view,'result-attention').children[1];assert(invalid.text.includes('要修正'));assert.equal(invalid.attributes.role,'alert');

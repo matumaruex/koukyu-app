@@ -15,7 +15,7 @@ h.eval('schedule().assignments='+JSON.stringify({a:row(6),b:row(4),c:row(3),d:ro
 let text=h.eval('allocationSummary()').text;
 assert(text.includes('残業（通し勤務ができる人）：3〜6回 ／ 差3回'));
 assert(text.includes('避けられないかは、まだ確認できていません'));
-h.eval("schedule().meta={status:'FEASIBLE',optimizationPolicy:OPTIMIZATION_POLICY,overtimeFairness:{total:13,spread:3,minimumSpreadProven:true}};");
+h.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',optimizationPolicy:OPTIMIZATION_POLICY,overtimeFairness:{total:13,spread:3,minimumSpreadProven:true}};");
 assert(h.eval('allocationSummary()').text.includes('上位条件と残業合計を維持する範囲で、この回数差が最少'));
 // 旧データの固定フラグが欠けても、配分内だけの証明を全体へ広げない。
 h.eval("schedule().meta.overtimeFairness.scope='FIXED_OVERTIME_BY_STAFF'");

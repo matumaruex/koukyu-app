@@ -8,7 +8,7 @@ const raw={schemaVersion:4,savedTables:[],staff:[
  {id:'b',name:'以前の職員B',type:'full',nightShiftType:'none',canOvertime:true,monthlyDaysOff:9}],
  schedules:{'2026-10':{assignments:{},requests:{a:[7]},history:{a:Array(7).fill('off'),b:Array(7).fill('off')}}},
  preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[4,4,4],maxReducedSundays:0}}};
-const rows={a:{'1':'early','2':'overtime','7':'off'},b:{'1':'late','7':'off'}};
+const rows=fullMonth({a:{'1':'early','2':'overtime','7':'off'},b:{'1':'late','7':'off'}});
 function table(h,mode='normal'){
  if(mode==='auto')h.eval("setTab('auto');schedule().selectedQuota={a:9,b:9};schedule().creationMode='auto'");
  h.ctx.rows=rows;h.eval("schedule().assignments=clone(rows);schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',boundaryComplete:true,tableSignature:JSON.stringify(rows),allocation:{overtimeTotal:1}};render()");

@@ -4,13 +4,13 @@ const {fullMonth}=require('./mobile_harness.cjs');
 const assert=require('node:assert/strict'),{harness}=require('./mobile_harness.cjs');
 const staff=[{id:'a',name:'職員A',type:'full',nightShiftType:'all',monthlyDaysOff:9,canOvertime:true},{id:'b',name:'職員B',type:'full',nightShiftType:'all',monthlyDaysOff:9}];
 const raw={staff,schedules:{'2026-10':{assignments:{},requests:{a:[7]},locked:{a:{'8':'early'}}}},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[4,4,4],maxReducedSundays:3}}};
-const table="schedule().assignments={a:{'1':'early','8':'early'},b:{'1':'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',boundaryComplete:true,tableSignature:JSON.stringify(schedule().assignments)};render();";
+const table="schedule().assignments=fullMonth({a:{'1':'early','8':'early'},b:{'1':'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',boundaryComplete:true,tableSignature:JSON.stringify(schedule().assignments)};render();";
 const reopen=(from,extra={})=>harness(null,{current:{...JSON.parse(from.values.get('koukyu_v4_data')),...extra},stored:{koukyu_v4_work:from.values.get('koukyu_v4_work')}});
 (async()=>{
  // 作業中の表は入力データとは別のキーに残し、入力データには混ぜず、書き出しには別枠で含める。
  const h=harness(raw);h.eval(table);
  const work=JSON.parse(h.values.get('koukyu_v4_work'));
- assert.deepEqual(work.schedules['2026-10'].assignments.a,{'1':'early','8':'early'});
+ assert.deepEqual(work.schedules['2026-10'].assignments.a,fullMonth({a:{'1':'early','8':'early'}}).a);
  assert.equal(work.schedules['2026-10'].meta.status,'FEASIBLE');
  assert.deepEqual(JSON.parse(h.values.get('koukyu_v4_data')).schedules['2026-10'].assignments,{});
  const exported=JSON.parse(await h.ctx.backupFile().text());

@@ -25,7 +25,7 @@ function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('sp
   assert.equal(e.get('history().a.at(-2)'),'off');
   assert(e.nodes.view.text.includes('「要」の職員'));
   e.ctx.setTab('schedule');
-  e.eval("schedule().assignments={a:{'1':'off'},b:{'1':'part'}};schedule().workSignature=workInputSignature();schedule().meta={status:'VALID',boundaryComplete:true,historyVerification:{issues:[]}};render()");
+  e.eval("schedule().assignments=fullMonth({a:{'1':'off'},b:{'1':'part'}},days());schedule().workSignature=workInputSignature();schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',boundaryComplete:true,historyVerification:{issues:[]}};render()");
   assert(e.nodes.view.text.includes(warning));
   const legacy=e.get('schedule()');
   for(const table of ['monthTable()','monthTable(false,{landscape:true})']){
@@ -87,7 +87,7 @@ function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('sp
 
  // 5日で判定できない長い持ち越しを、確認済みと表示しない。
  h.ctx.setTab('schedule');
- h.eval("schedule().assignments={a:{'1':'off'},b:{'1':'part'}};schedule().workSignature=inputData().signature;schedule().meta={status:'FEASIBLE',signature:inputData().signature,optimizationPolicy:OPTIMIZATION_POLICY,boundaryComplete:false,historyVerification:{issues:[{staff:'s0',provided:5,required:6,reasons:['consecutive']}]},allocation:{minimumOvertimeProven:true}};render()");
+ h.eval("schedule().assignments=fullMonth({a:{'1':'off'},b:{'1':'part'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',signature:inputData().signature,optimizationPolicy:OPTIMIZATION_POLICY,boundaryComplete:false,historyVerification:{issues:[{staff:'s0',provided:5,required:6,reasons:['consecutive']}]},allocation:{minimumOvertimeProven:true}};render()");
  assert(h.nodes.view.text.includes('前期をまたぐ条件の確認が未完了'));assert(h.nodes.view.text.includes('長い連勤の持ち越し'));
  assert(h.nodes.view.text.includes('入力5日／確認に必要6日'));assert(h.eval('allocationSummary()').text.includes('公休と仮定した範囲で'));
  // 背景作成へ5日分と週上限なしの指定を渡す。
@@ -101,7 +101,7 @@ function fill(h,values){values.forEach((value,i)=>{if(value&&cells(h)[i].all('sp
  for(const status of ['VALID','INVALID']){
   const verification={providedDays:{s0:5,s1:5},issues:[{staff:'s0',provided:5,required:6,reasons:['consecutive']}]};
   const checked=harness(null,{current:raw,response:async()=>({status,boundaryComplete:false,historyVerification:verification,...(status==='INVALID'?{validationErrors:[{code:'consecutive',staff:'s0',day:2,actual:7,limit:6,plusOne:false}]}:{})})});
-  checked.eval("schedule().assignments={a:{'1':'off'},b:{'1':'part'}};schedule().workSignature=inputData().signature");await checked.ctx.validateCurrent();
+  checked.eval("schedule().assignments=fullMonth({a:{'1':'off'},b:{'1':'part'}},days());schedule().workSignature=inputData().signature");await checked.ctx.validateCurrent();
   assert.deepEqual(checked.get('schedule().meta.historyVerification'),verification);assert(checked.nodes.view.text.includes('前期をまたぐ条件の確認が未完了'));
  }
  console.log('PASS: 前期5日入力・旧7日と保存表と希望の保持・週上限撤去・取り込み・保存失敗・確認不足の表示');

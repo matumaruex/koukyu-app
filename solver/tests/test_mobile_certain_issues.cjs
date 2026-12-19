@@ -34,7 +34,7 @@ const issues=h=>h.get('certainIssues(inputData())');
  // 前期は実績どおりに残す。作業表のない形式4、または条件変更後に限って当日の固定だけ確認・解除。
  for(const stale of [false,true]){
   const lock=start({status:'INFEASIBLE',fixedGapConflicts:[]});
-  if(stale)lock.eval("schedule().assignments={u1:{1:'nightOff'},u2:{1:'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'VALID'};render();data.savedTables.push(RosterStorage.capture(data,key(),'旧表','saved'))");
+  if(stale)lock.eval("schedule().assignments={u1:{1:'nightOff'},u2:{1:'off'}};schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID'};render();data.savedTables.push(RosterStorage.capture(data,key(),'旧表','saved'))");
   lock.eval("schedule().requests={};schedule().locked={u1:{1:'early',4:'late'},u2:{2:'early'}};schedule().adjustments={u1:{6:'late'}};save(true);render()");
   await lock.ctx.generate();
   const prior=lock.get('data'),priorWork=lock.values.get('koukyu_v4_work');
@@ -68,13 +68,13 @@ const issues=h=>h.get('certainIssues(inputData())');
  await scoped.ctx.generate();assert(scoped.nodes.view.text.includes('今回の残業の仮配分では表を作れません'));
  scoped.eval("data.staff[0].overtimeExact=3");await scoped.ctx.generate();assert(!scoped.nodes.view.text.includes('仮配分では'));
  const draft=start();
- draft.eval("schedule().requests.u1=[5];data.staff[0].canOvertime=true;schedule().assignments={u0:{1:'off'}};schedule().workSignature=inputData().signature;schedule().meta={status:'DRAFT',optimizationPolicy:OPTIMIZATION_POLICY,overtimeRetry:{attempts:1,accepted:false},unmetConditions:[{code:'coverage',day:5,time:600,actual:2,required:3}]};render()");
+ draft.eval("schedule().requests.u1=[5];data.staff[0].canOvertime=true;schedule().assignments=fullMonth({...Object.fromEntries(data.staff.map(st=>[st.id,{}])),u0:{1:'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'DRAFT',optimizationPolicy:OPTIMIZATION_POLICY,overtimeRetry:{attempts:1,accepted:false},unmetConditions:[{code:'coverage',day:5,time:600,actual:2,required:3}]};render()");
  assert(draft.nodes.view.text.includes('残業の仮回数を入れ替えても'));
  assert(draft.nodes.view.text.includes('人数不足が残る下書き'));
  await draft.click('2月20日（金）の必要人数を確認','view');
  assert.equal(draft.nodes['dialog-body'].all('select')[0].value,'5');
  assert(draft.nodes['dialog-body'].all('details')[0].open);
- draft.eval("schedule().assignments={u0:{1:'overtime',3:'overtime',9:'overtime',20:'overtime'},u1:{4:'overtime',10:'overtime',15:'overtime'},u2:{5:'overtime',7:'overtime'}};schedule().meta={status:'FEASIBLE',overtimeRetry:{accepted:true,changes:[{staff:'s0',before:3,after:4,beforePairs:0},{staff:'s1',before:4,after:3,beforePairs:1}],otherPairs:[{staff:'s2',beforePairs:0}]}};render()");
+ draft.eval("schedule().assignments=fullMonth({...Object.fromEntries(data.staff.map(st=>[st.id,{}])),u0:{1:'overtime',3:'overtime',9:'overtime',20:'overtime'},u1:{4:'overtime',10:'overtime',15:'overtime'},u2:{5:'overtime',7:'overtime'}},days());schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'FEASIBLE',overtimeRetry:{accepted:true,changes:[{staff:'s0',before:3,after:4,beforePairs:0},{staff:'s1',before:4,after:3,beforePairs:1}],otherPairs:[{staff:'s2',beforePairs:0}]}};render()");
  for(const s of ['仮A 3→4回（中1日 0→1組）','仮B 4→3回（中1日 1→0組）','仮C （中1日 0→1組）'])assert(draft.nodes.view.text.includes(s),s);
  console.log('PASS: 明け・重複・人数上限・時間帯・仮回数と不足、修正先');
 })().catch(e=>{console.error(e);process.exitCode=1;});
