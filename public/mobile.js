@@ -508,14 +508,15 @@ function requestChoices(st){
  return choices;
 }
 // 先に記号を選び、日付を続けて押せる共通の入力ボタン。
-function inputButtons(label,entries,selected,onPick){
+function inputButtons(label,entries,selected,onPick,{clearable=true}={}){
  const box=el('div',undefined,'input-buttons');
  box.setAttribute('role','group');
  box.setAttribute('aria-label',label);
- for(const [kind,title] of [...entries,['clear','消す']]){
+ const choices=clearable?[...entries,['clear','消す']]:entries;
+ for(const [kind,title] of choices){
   const exclude=kind.startsWith('exclude-'),key=exclude?kind.slice(8):kind;
   const mark=key==='clear'?'消す':key==='paidLeave'?'有給':title==='希望休'?'希望休':
-   key==='nightOff'?'明':SHIFT[key];
+   key==='nightOff'?'明':key==='off'&&title.startsWith('有（')?'有':SHIFT[key];
   const text=(exclude?'×':'')+mark+(title.includes('※')?'※':'');
   const b=button(text,()=>{
    for(const item of box.children)item.setAttribute('aria-pressed',String(item===b));
@@ -1608,13 +1609,20 @@ function editShift(st,day,returnToTable=null){
 const d=modal(`${st.name}・${dateLabel(day)}`),s=schedule(),current=s.assignments[st.id]?.[day],pin=s.locked?.[st.id]?.[day];
 const ok=allowedShifts(st,day),wish=requestAt(st.id,day);
 if(requestOverride(st,day,wish))ok.push(wish);
-const options=Object.keys(LONG).filter(k=>ok.includes(k)||k===current).map(k=>[k,shiftText(st.id,day,k,true)+(k===current&&!ok.includes(k)?'（現在の勤務・設定に合いません）':'')]);
-if(!current)options.unshift(['','勤務を選んでください']);
-const sel=select(options,current||''),warning=el('div');warning.setAttribute('role','alert');
+const options=Object.keys(LONG).filter(k=>ok.includes(k)||k===current).map(k=>[
+ k,shiftText(st.id,day,k,true)+(k===current&&!ok.includes(k)?'（現在の勤務・設定に合いません）':
+   k===wish&&requestOverride(st,day,k)?' ※例外':'')
+]);
+const warning=el('div');warning.setAttribute('role','alert');
+let selected=current;
+const buttons=inputButtons('勤務',options,current,kind=>{
+ selected=kind;warning.replaceChildren();
+},{clearable:false});
+d.classList.add('shift-editor');
 if(exclusionsAt(st.id,day).length)d.append(el('p','除外希望：'+exclusionText(exclusionsAt(st.id,day)),'small'));
 const conflict=pin&&pin!==current;
 if(conflict)d.append(banner(`表は${shiftText(st.id,day,current,true)}、再作成時の固定は${shiftText(st.id,day,pin,true)}です。`));
-d.append(field('勤務',sel));
+d.append(buttons);
 if(current&&!ok.includes(current))d.append(banner('現在の勤務は、この職員の勤務条件に合いません。勤務を変更してください。'));
 let fixed,lab;
 if(conflict){
@@ -1625,15 +1633,15 @@ if(conflict){
  fixed=input('checkbox','');fixed.checked=!!pin;
  lab=el('label',AutoRosterUI.active()?'次の作成でも固定する（両方の方式に適用）':'再作成してもこの勤務を残す','check');lab.prepend(fixed);
 }
-sel.onchange=fixed.onchange=()=>warning.replaceChildren();
+fixed.onchange=()=>warning.replaceChildren();
 d.append(lab,el('p','固定は選んだ日だけに適用します。今期内では、夜勤の翌日は明け、翌々日は公休にします。明けの翌日は公休にします。次期の勤務には自動で反映されません。今期の表を保存し、次期の「希望・前期」で「前期の表から取り込む」を選ぶか、前期の勤務を手入力してください。変更後は編集した表の条件を確認します。','muted'),warning,button('変更を反映',async()=>{
  if(!editorReady||state.busy||state.loadError||s!==sharedSchedule()||workChanged())return;
  // 再試行中の選択と編集中の元表を分ける。検査中の元表も保存成功までは置き換えない。
  const edited=clone(s),period=key();
- if(!sel.value){warning.replaceChildren(banner('勤務を選んでください。'));return;}
+ if(!selected){warning.replaceChildren(banner('勤務を選んでください。'));return;}
  if(conflict&&!fixed.value){warning.replaceChildren(banner('再作成時の固定の扱いを選んでください。'));return;}
  const lock=conflict?(fixed.value==='keep'?'keep':fixed.value==='replace'):fixed.checked;
- const result=applyShiftEdit(st,day,sel.value,lock,edited);
+ const result=applyShiftEdit(st,day,selected,lock,edited);
  if(result.error){warning.replaceChildren(banner(result.error));return;}
  if(!result.changed){if(returnToTable)returnToTable();else $('dialog').close();return;}
  delete edited.meta;
@@ -1654,11 +1662,11 @@ d.append(lab,el('p','固定は選んだ日だけに適用します。今期内�
  await verification;
 },'primary wide'));
  if(!AutoRosterUI.active()&&!workChanged()&&completeCurrentTable())d.append(button('この勤務を指定して周りも調整',()=>{
-  if(!sel.value){warning.replaceChildren(banner('勤務を選んでください。'));return;}
-  if(conflict&&(sel.value!==pin||fixed.value==='replace'||fixed.value==='clear')){
+  if(!selected){warning.replaceChildren(banner('勤務を選んでください。'));return;}
+  if(conflict&&(selected!==pin||fixed.value==='replace'||fixed.value==='clear')){
    warning.replaceChildren(banner('先に「変更を反映」で勤務と固定を合わせるか、固定を解除してください。'));return;
   }
-  if(storeAdjustment(st.id,day,sel.value))openAdjustment();
+  if(storeAdjustment(st.id,day,selected))openAdjustment();
  },'secondary wide'));
  if(returnToTable)closeGuard=()=>{returnToTable();return false;};
 }

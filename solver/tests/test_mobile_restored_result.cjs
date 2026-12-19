@@ -71,7 +71,7 @@ function check(h,record,incomplete,valid){
  await edit.ctx.validateCurrent();
  check(edit,false,true,false);
  edit.eval('editShift(activeStaff()[0],4)');
- edit.nodes['dialog-body'].all('select')[0].value='early';
+ edit.nodes['dialog-body'].all('button').find(b=>b.value==='early').click();
  await edit.click('変更を反映');await wait();
  check(edit,false,false,true);
  assert.equal(edit.calls.length,2);

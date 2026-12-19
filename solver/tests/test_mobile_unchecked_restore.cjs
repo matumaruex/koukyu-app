@@ -14,7 +14,7 @@ const print=h=>h.nodes.view.children.find(e=>e.className==='print-only').text;
 (async()=>{
  const h=harness(raw,{response:async()=>{throw Error('通信失敗');}});
  h.eval("schedule().assignments=fullMonth({a:{4:'early'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID'};render();editShift(activeStaff()[0],4)");
- h.nodes['dialog-body'].all('select')[0].value='overtime';
+ h.nodes['dialog-body'].all('button').find(b=>b.value==='overtime').click();
  await h.click('変更を反映');await tick();
  assert.equal(h.calls[0].action,'validate');
  assert.equal(buttons(h).length,1);

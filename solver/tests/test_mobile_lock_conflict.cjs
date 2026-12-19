@@ -20,7 +20,7 @@ async function start(){
  await h.click('保存する');
  h.eval('editShift(data.staff[0],8)');
  const body=h.nodes['dialog-body'];
- body.all('select')[0].value='late';
+ body.all('button').find(b=>b.value==='late').click();
  body.all('input').find(e=>e.type==='checkbox').checked=true;
  await h.click('変更を反映');await tick();
  assert.deepEqual(pair(h),['late','late','late','VALID']);
@@ -38,7 +38,8 @@ function open(h,landscape=false){
  const body=h.nodes['dialog-body'];
  assert(body.text.includes('表はA（早出）、再作成時の固定はB（遅出）'));
  assert(!body.all('input').some(e=>e.type==='checkbox'));
- const [shift,choice]=body.all('select');
+ const [choice]=body.all('select');
+ const shift=body.all('button').find(b=>b.attributes['aria-pressed']==='true');
  assert.equal(shift.value,'early');assert.equal(choice.value,'');
  return {body,shift,choice};
 }
@@ -58,7 +59,7 @@ function open(h,landscape=false){
  ]){
   const h=await start(),archive=h.get('data.savedTables');
   const edit=open(h,action==='replace');
-  edit.choice.value=action;edit.shift.value=shift;
+  edit.choice.value=action;edit.body.all('button').find(b=>b.value===shift).click();
   await h.click('変更を反映');await tick();
   assert.equal(h.calls.length,3);
   const last=h.calls.at(-1);
