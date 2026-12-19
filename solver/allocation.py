@@ -123,6 +123,7 @@ def weights(p):
 def metrics(p, assignments):
     n = p['days']
     ot, extras, nights = {}, [], []
+    total_ot = 0
     plain, scaled, proportional = [], [], False
     scales = overtime_scales(p)
     extra = offsets(p, scales)
@@ -130,8 +131,10 @@ def metrics(p, assignments):
     for st in p['staff']:
         row = assignments[st['id']]
         values = [row[str(d)] for d in range(1, n + 1)]
+        count = values.count('overtime')
+        total_ot += count
         if st['type'] != 'part' and st['canOvertime']:
-            ot[st['id']] = values.count('overtime')
+            ot[st['id']] = count
             profile = overtime_profile(p, st)
             if st['id'] in scales:
                 scaled.append(ot[st['id']] * scales[st['id']] - extra[st['id']])
@@ -199,7 +202,7 @@ def metrics(p, assignments):
             spacing['periodPreferenceReference'] = reference
         minor += len(preference_report(p, assignments)['unmet'])
         minor += period_balance.WEIGHT * spacing['periodBalancePenalty']
-    return {'overtimeTotal': sum(ot.values()), 'overtimeByStaff': ot,
+    return {'overtimeTotal': total_ot, 'overtimeByStaff': ot,
             'overtimeSpread': ot_range, 'overtimeBalance': ot_balance,
             'overtimeIdealBalance': ideal_balance, 'overtimeProportional': proportional,
             **({'overtimePreferred': True} if preferred else {}),

@@ -2,6 +2,7 @@
 from calendar import monthrange
 from copy import deepcopy
 from datetime import date, timedelta
+from .overtime_cycles import eligible as cycle_eligible
 
 SHIFTS = ('off', 'early', 'late', 'overtime', 'night', 'nightOff', 'part')
 OVERTIME_MONTHLY_LIMIT = 6
@@ -40,7 +41,7 @@ def history_verification(p):
                 and p['start'].weekday() > len(values)):
             reasons.append('weekly')
             required = max(required, p['start'].weekday())
-        if (len(values) < 7 and p['overtimeCycleLimit'] and st['type'] != 'part' and st['canOvertime']
+        if (len(values) < 7 and p['overtimeCycleLimit'] and cycle_eligible(p, st)
                 and not any(v in ('off', 'nightOff', 'overtime') for v in values)):
             reasons.append('overtime_cycle')
             required = 7
@@ -94,6 +95,10 @@ def normalize(raw):
     severe = p.get('periodSevereReference')
     if severe is not None and (type(severe) is not int or not 0 <= severe <= 40):
         raise ValueError('月内配分の比較人数を確認してください。')
+    # 旧表・旧クライアントからの検査は作成当時の勤務可否を維持する。
+    p.setdefault('requestOverrides', False)
+    if type(p['requestOverrides']) is not bool:
+        raise ValueError('希望勤務の例外設定を確認してください。')
     p.setdefault('overtimeGapTiers', False)
     if type(p['overtimeGapTiers']) is not bool:
         raise ValueError('残業間隔の設定を確認してください。')

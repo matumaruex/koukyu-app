@@ -15,7 +15,11 @@ def plan(p):
     priority = [st['id'] for st in staff if st.get('nightRemainderPriority')]
     if not staff or not priority:
         return None
-    base, extras = divmod(p['days'], len(staff))
+    # 夜勤不可の職員が希望で担当する日は通常の配分枠を消費しない。
+    reserved = {d for st in p['staff'] if p.get('requestOverrides') and st['type'] != 'part'
+                and st['nightShiftType'] == 'none'
+                for d, shift in p['shiftRequests'].get(st['id'], {}).items() if shift == 'night'}
+    base, extras = divmod(p['days'] - len(reserved), len(staff))
     fair = {st['id']: base + (1 if st['id'] in priority else 0) for st in staff}
     return {'base': base, 'extras': extras, 'priority': priority, 'fair': fair,
             'allowance': max(0, extras - len(priority))}
@@ -50,7 +54,8 @@ def max_nights(p, st, seconds=2.0):
     locked = p['locked'].get(sid, {})
     for d in range(n):
         model.add(night[d] + recovery[d] + off[d] <= 1)
-        if st['nightShiftType'] == 'weekday' and (p['start'] + timedelta(days=d)).weekday() >= 4:
+        if (st['nightShiftType'] == 'weekday' and (p['start'] + timedelta(days=d)).weekday() >= 4
+                and not (p.get('requestOverrides') and wishes.get(d + 1) == 'night')):
             model.add(night[d] == 0)
         model.add(recovery[d] == (night[d - 1] if d else int(history[6] == 'night')))
         if d:

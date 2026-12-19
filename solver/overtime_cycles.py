@@ -6,8 +6,10 @@
 計算側（engine の状態変数）と同じ数え方：日ごとに、A残の日はそのサイクルに既にA残があれば1。"""
 
 
-def eligible(st):
-    return st['canOvertime'] and st['type'] != 'part'
+def eligible(p, st):
+    # 配分対象外の職員でも希望した残業は前期からのサイクルに含める。
+    return st['type'] != 'part' and (st['canOvertime'] or
+            (p.get('requestOverrides') and 'overtime' in p['shiftRequests'].get(st['id'], {}).values()))
 
 
 def fixed_overtime(p, sid, day):
@@ -33,7 +35,7 @@ def report(p, assignments):
         return None
     items = []
     for st in p['staff']:
-        if not eligible(st):
+        if not eligible(p, st):
             continue
         sid = st['id']
         row = assignments[sid]
