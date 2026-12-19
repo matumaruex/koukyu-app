@@ -25,6 +25,19 @@ function rankWithReference(r,baseline){const m=r.allocation||{};
  const allocationOrder=m.staffingTargetFirst?[surplus,ot,balance]:[ot,balance,surplus];
  const hardGaps=Number.isInteger(m.fourOvertimePairs)?[r.overtimeGapViolations||0]:[];
  return [...tradeLimit,...hardGaps,r.restExceptionCount||0,r.exceptionCount||0,r.nightRemainderExceptions||0,r.restBalanceExceptions||0,r.isolatedWorkExceptions||0,r.restStreakExceptions||0,r.staffingShortfallTotal||0,r.nightShortfallTotal||0,r.overtimeCycleExcess||0,preferenceCost,m.nightSpread||0,...allocationOrder,-(m.commonExtraDaysOff||0),...spacing,m.minor||0,...distribution,...(Number.isInteger(m.abDistributionPenalty)?[m.abDistributionPenalty]:[])];}
+// 手動改善の採用時は、旧表の表示用に補うゼロを実際の評価と取り違えない。
+function improvementRank(result){
+ const m=result?.allocation;
+ if(m?.staffingTargetFirst!==true||!Array.isArray(result.nightRestPreferences?.unmet))return null;
+ const required=['nightSpread','surplusTotal','overtimeTotal','overtimeBalance','commonExtraDaysOff',
+  'extraOffSpread','fourOvertimePairs','periodSevereStaff','overtimeSpanDeficit','overtimeCrowding',
+  'overtimeEmptySections','minor','overtimeDistributionPenalty','abDistributionPenalty'];
+ if(!required.every(k=>Number.isSafeInteger(m[k])))return null;
+ if(!Array.isArray(m.periodBalanceProfile)||!Array.isArray(m.overtimeSpacingProfile))return null;
+ if(result.status==='DRAFT'&&!Number.isSafeInteger(result.staffingShortfallTotal))return null;
+ const values=rank(result);
+ return values.every(Number.isSafeInteger)?values:null;
+}
 function compareRanks(x,y){for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
 // 旧版の固定配分内の証明を候補比較・画面の最少判定に使わない。
 function overtimeMinimumProven(r){
@@ -114,5 +127,5 @@ async function create(options){
  const useOther=other&&(compareRanks(rank(other),rankWithReference(best,other.allocation))<0||(sameAssignments(other.assignments,best.assignments)&&compare(other,best)<0));
  return {...extra,best:useOther?carryRetry(best,other):best,seconds:first.seconds+extra.seconds,rounds:first.rounds.concat(extra.rounds),automaticImprovement:true,error:extra.error||(!other?'追加計算を完了できませんでした。':null)};
 }
-return {BASE_SECONDS,MAX_SECONDS,rank,compare,compareRanks,sameAssignments,overtimeMinimumProven,run,create};
+return {BASE_SECONDS,MAX_SECONDS,rank,improvementRank,compare,compareRanks,sameAssignments,overtimeMinimumProven,run,create};
 });

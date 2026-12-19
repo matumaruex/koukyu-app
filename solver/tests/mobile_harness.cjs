@@ -52,4 +52,12 @@ function fullMonth(rows,n=31,fill='off'){
  const base=Object.fromEntries(Array.from({length:n},(_,i)=>[i+1,fill]));
  return Object.fromEntries(Object.entries(rows).map(([id,row])=>[id,{...base,...row}]));
 }
-module.exports={harness,Element,fullMonth};
+// 正常な追加改善を模擬する試験用。比較元の順位はテスト側で別途指定する。
+function rankedResult(result){
+ return {optimizationPolicy:'quality-first-27',nightRestPreferences:{unmet:[]},...result,
+  allocation:{staffingTargetFirst:true,nightSpread:0,surplusTotal:0,overtimeTotal:0,overtimeBalance:0,
+   commonExtraDaysOff:0,extraOffSpread:0,fourOvertimePairs:0,periodSevereStaff:0,periodBalanceProfile:[0],
+   overtimeSpanDeficit:0,overtimeCrowding:0,overtimeSpacingProfile:[],overtimeEmptySections:0,
+   minor:0,overtimeDistributionPenalty:0,abDistributionPenalty:0,...result.allocation}};
+}
+module.exports={harness,Element,fullMonth,rankedResult};

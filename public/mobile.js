@@ -1544,10 +1544,19 @@ if(!completeRun(run,payload)){
  return;
 }
 const r=run.best||run.last;
-const priorMeta=metadata(),priorRanked=s.nightGapSpacing!==false&&priorMeta?.allocation&&!oldRemainderProof(priorMeta)&&(!priorMeta.optimizationPolicy||normalProofApplies(priorMeta))?priorMeta:null;
-const baseline=initial&&(run.initialRank||(priorRanked?CreationWorkflow.rank(priorRanked):null));
-if(run.best&&baseline){
- const difference=CreationWorkflow.compareRanks(CreationWorkflow.rank(r),baseline);
+// 追加改善の比較元は初回要求で元の勤務を採点した順位だけ。保存済みの集計は代用しない。
+if(run.best&&(initial||resumed?.startOvertime!=null)){
+ const policy=remainderPriorityActive()?REMAINDER_POLICY:OPTIMIZATION_POLICY;
+ const baseline=run.initialRank,candidate=CreationWorkflow.improvementRank(r);
+ if(!initial||r.optimizationPolicy!==policy||!candidate||!Array.isArray(baseline)||
+    baseline.length!==candidate.length||!baseline.every(Number.isSafeInteger)){
+  // 公開版では不完全な応答と同様、同じ作成IDで再取得できるようにする。
+  state.backgroundJob=null;
+  state.error='追加改善の評価を元の表と比較できなかったため、元の表を保持しました。';
+  return;
+ }
+ const priorMeta=metadata(),priorRanked=normalProofApplies(priorMeta)&&CreationWorkflow.improvementRank(priorMeta)?priorMeta:null;
+ const difference=CreationWorkflow.compareRanks(candidate,baseline);
  const same=CreationWorkflow.sameAssignments(r.assignments,initial);
  if(difference>0||(difference===0&&(!same||(priorRanked&&CreationWorkflow.compare(r,priorRanked)>=0)))){
   state.receivedJob=state.backgroundJob;
