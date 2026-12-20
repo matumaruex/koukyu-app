@@ -23,16 +23,22 @@ const every=node=>[node,...node.children.filter(v=>v&&typeof v==='object').flatM
 
  // 画面と版：読み込みの番号をそろえ、下の4つの画面と設定・期間の部品を残す。
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8'),versions=[...html.matchAll(/\?v=(\d+)/g)].map(m=>m[1]);
- assert(versions.length>=10);assert.equal(new Set(versions).size,1);assert.equal(versions[0],'173');
+ assert(versions.length>=10);assert.equal(new Set(versions).size,1);assert.equal(versions[0],'174');
  assert.deepEqual([...html.matchAll(/data-tab="([^"]+)"/g)].map(m=>m[1]),['schedule','requests','staff','saved']);
  for(const id of ['settings','previous','next','month','period-label','notice','view','toast','dialog','dialog-body','import'])assert(html.includes(`id="${id}"`),id);
- assert(html.includes('<footer>公休表 3.155</footer>'));
+ assert(html.includes('<footer>公休表 3.156</footer>'));
  const check=harness(raw);
- check.eval("document.querySelector('footer').textContent='公休表 3.155';settings()");
- assert(check.nodes['dialog-body'].text.includes('公休表 3.155'));
+ check.eval("document.querySelector('footer').textContent='公休表 3.156';settings()");
+ assert(check.nodes['dialog-body'].text.includes('公休表 3.156'));
  // 暗い配色は画面だけ（@media screen の中）。印刷の規則には入れない。
  const css=fs.readFileSync(path.join(root,'mobile.css'),'utf8'),start=css.indexOf('@media screen{'),theme=css.slice(start);
  assert(start>0);assert(theme.includes('.month-table td.wished{color:#bf2028;'));
+ // スマホでは題字と目を横に並べ、月の選択欄と前後のボタンは押せる高さを保つ。
+ const compact=theme.slice(theme.indexOf('@media(max-width:600px){')).split('\n}')[0];
+ assert.match(compact,/\.top \.eg-title\{[^}]*flex-direction:row/);
+ assert.match(compact,/\.top \.period input\{[^}]*min-height:44px/);
+ assert.match(theme,/\.top \.period button\{[^}]*min-height:44px/);
+ assert.match(compact,/\.top:has\(\.period\[hidden\]\) \.eg-title\{padding-bottom:0\}/);
  assert(!css.slice(0,start).includes('#0a1430'));
  for(const block of css.matchAll(/@media print\{([^@]*)\}/g))assert(!block[1].includes('#0f1d3d')&&!block[1].includes('#0a1430'));
  // 象形文字は切り出した書体を自前で配る（外部の読み込みに失敗しても印が四角にならない）。ライセンスを同梱。

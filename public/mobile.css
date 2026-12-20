@@ -110,6 +110,24 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .top:has(.period[hidden]) .eg-title{padding-bottom:40px}
 main{padding:16px 16px 160px}
 
+/* スマホは題字と目を横に並べ、月の操作と実際の日付を近づける。 */
+@media(max-width:600px){
+  .top{padding:2px 12px 0}
+  .top .eg-title{flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:0 44px}
+  .top .eg-eye{width:54px;height:27px}
+  .top h1{margin:0;font-size:24px;letter-spacing:.18em;text-indent:.18em}
+  .top #settings{top:3px}
+  .top .eg-moon{left:20px;top:18px;width:15px;height:15px}
+  .top .period{margin-top:0;max-width:340px}
+  .top .period label>span{display:none}
+  .top .period input{font-size:20px;min-height:44px}
+  .top .period-label{padding-bottom:6px}
+  .top .eg-pyramids,.top:has(.period[hidden]) .eg-pyramids{bottom:7px;width:36%;left:auto;right:0;transform:none}
+  .top:has(.period[hidden]) .eg-title{padding-bottom:0}
+  .top .eg-nemes{height:7px;margin:0 -12px}
+  main{padding-top:10px}
+}
+
 /* カード：金の縁、見出しはカルトゥーシュ（王の名を囲む楕円と端の棒） */
 .card{background:#172a55;border:1px solid rgba(226,178,60,.55);border-radius:10px}
 .card>h2,dialog .dialog-heading h2{display:inline-block;position:relative;max-width:calc(100% - 12px);margin-right:10px;padding:1px 18px 0 20px;border:1.5px solid #e2b23c;border-radius:999px;font-family:"Zen Antique",serif;font-weight:400;color:#f2c55c;letter-spacing:.12em;line-height:1.5}
