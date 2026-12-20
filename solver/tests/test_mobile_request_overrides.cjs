@@ -20,6 +20,7 @@ for(const [d,k] of [[1,'late'],[3,'overtime'],[9,'night']]){
  assert.equal(day(h,d).attributes['data-request-exception'],'entered');
  assert(day(h,d).text.includes('※'));
 }
+h.nodes['dialog-body'].all('button').find(b=>b.text==='入力完了').click();
 assert.deepEqual(h.get('inputData().p.shiftRequests.s0'),{1:'late',3:'overtime',9:'night'});
 assert(h.get('inputData().signature').startsWith('rules-3.150:'));
 assert(h.get('usesNightGapSpacing(inputData().signature)'));
@@ -33,6 +34,7 @@ fresh.ctx.editRequests('a');
 for(const [d,k] of [[1,'late'],[3,'overtime'],[9,'night']]){
  select(fresh,k);day(fresh,d).click();
 }
+fresh.nodes['dialog-body'].all('button').find(b=>b.text==='入力完了').click();
 assert.equal(fresh.get('inputData().signature'),old);
 fresh.ctx.editRequests('b');
 // 10月16日は金曜、19日は月曜。
@@ -40,9 +42,13 @@ select(fresh,'night');
 assert.equal(day(fresh,1).attributes['data-request-exception'],'preview');
 assert.equal(day(fresh,4).attributes['data-request-exception'],undefined);
 day(fresh,4).click();
+fresh.nodes['dialog-body'].all('button').find(b=>b.text==='入力完了').click();
 assert.equal(fresh.eval('inputData().p.requestOverrides'),undefined);
+fresh.ctx.editRequests('b');select(fresh,'night');
 day(fresh,1).click();
+fresh.nodes['dialog-body'].all('button').find(b=>b.text==='入力完了').click();
 assert.equal(fresh.get('inputData().p.requestOverrides'),true);
+fresh.ctx.editRequests('b');
 select(fresh,'early');day(fresh,8).click();
 assert.equal(day(fresh,8).attributes['data-request-exception'],'entered');
 fresh.ctx.editRequests('p');
