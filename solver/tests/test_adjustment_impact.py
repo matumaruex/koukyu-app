@@ -2,8 +2,11 @@
 import unittest
 from collections import Counter
 from copy import deepcopy
+from time import monotonic
 from unittest.mock import patch
 
+from solver.adjustment_impact import refine, personal_changes
+from solver.input_data import normalize
 from solver.service import dispatch
 from solver.tests.test_interval_spacing import FLAGS
 from solver.validator import validate
@@ -67,6 +70,23 @@ class PersonalImpact(unittest.TestCase):
         self.assertEqual(out['assignments']['E']['4'], 'early')
         self.assertTrue(any(c['staff'] == 'G' and c['before'] == '10:10' and c['worse']
                             for c in out['personalChanges']))
+
+    def test_two_automatic_changes_can_move_together_without_adding_a_person(self):
+        req = adjustment()
+        raw = dict(req['input'], adjustments=req['adjustments'])
+        p = normalize(raw)
+        before = req['baseAssignments']
+        first = deepcopy(before)
+        # 最少案でGに2日とも集中。片方だけEに移すと変更人数が2人から3人になる。
+        for d in ('1', '4'):
+            first['D'][d], first['G'][d] = first['G'][d], first['D'][d]
+        self.assertEqual(validate(raw, first), [])
+        self.assertTrue(any(c['staff'] == 'G' and c['worse'] for c in personal_changes(p, before, first)))
+        best, _ = refine(raw, p, before, first, monotonic() + 1, False)
+        self.assertEqual(validate(raw, best), [])
+        self.assertFalse(any(c['worse'] for c in personal_changes(p, before, best)))
+        self.assertEqual({(sid, d) for sid in best for d in best[sid] if best[sid][d] != before[sid][d]},
+                         {(sid, d) for sid in ('D', 'E') for d in ('1', '4')})
 
     def test_opt_in_does_not_replace_the_minimum_or_copy_its_proof(self):
         req = adjustment(OVERTIME)

@@ -4,6 +4,7 @@ from time import monotonic
 from ortools.sat.python import cp_model
 from .allocation import ab_ratio_report, early_percent
 from .early_streak import EARLY_SHIFTS, three_day_limits
+from .search_order import shuffled
 
 WINDOW = 10
 
@@ -55,10 +56,12 @@ def _balance_by_swaps(p, rows, deadline):
                     and i + 1 not in p.get('adjustments', {}).get(sid, {})):
                 choices[i].append(sid)
 
+    # 改善量が同じ場合は最初の組を採るので、日付と各日の候補を先に並べ替える。
+    candidates = [(i, shuffled(choices[i])) for i in shuffled(range(p['days']))]
     improved = rows
     while monotonic() < deadline:
         best_gain, best = 0, None
-        for i, staff in enumerate(choices):
+        for i, staff in candidates:
             # 別々に最良の出し手・受け手を探すと、全ペアを調べず同じ最大改善が得られる。
             at = i + 2
             donor = recipient = None
@@ -102,10 +105,12 @@ def polish(p, rows, seconds):
     model = cp_model.CpModel()
     daily = [[] for _ in range(p['days'])]
     variables, changes, excesses = {}, [], []
-    for st, row in _daily(p, rows):
+    day_order = shuffled(range(p['days']))
+    for st, row in shuffled(_daily(p, rows)):
         sid = st['id']
-        early = []
-        for i, shift in enumerate(row):
+        early = [0] * len(row)
+        for i in day_order:
+            shift = row[i]
             day = i + 1
             is_early = int(shift == 'early')
             if (shift in ('early', 'late') and day not in p['locked'].get(sid, {})
@@ -116,9 +121,9 @@ def polish(p, rows, seconds):
                 variables[sid, day] = var
                 changes.append(1 - var if is_early else var)
                 daily[i].append(var - is_early)
-                early.append(var)
+                early[i] = var
             else:
-                early.append(is_early)
+                early[i] = is_early
         if st['noThreeEarly']:
             flags = (a + int(shift == 'overtime') for shift, a in zip(row, early))
             for constraint in three_day_limits(p['history'][sid], flags):

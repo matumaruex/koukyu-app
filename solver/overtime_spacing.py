@@ -6,6 +6,7 @@ from time import monotonic
 from ortools.sat.python import cp_model
 from . import period_balance
 from .early_streak import EARLY_SHIFTS, three_day_limits
+from .search_order import shuffled
 
 from .overtime_cycles import carry_in
 from .overtime_distribution import WINDOWS
@@ -278,7 +279,8 @@ def polish(p, rows, seconds):
     base = len(baseline) + 1
     maximum = baseline[0]
     original_score = sum(base ** level for value in baseline for level in range(value))
-    for st in p['staff']:
+    day_order = shuffled(range(1, p['days'] + 1))
+    for st in shuffled(p['staff']):
         if st['type'] == 'part' or not st['canOvertime']:
             continue
         sid = st['id']
@@ -289,8 +291,9 @@ def polish(p, rows, seconds):
         allowed = [s for s in ('early', 'late', 'overtime') if counts[s]
                    and (s == 'overtime' or st['dayShiftType'] in ('both', s))]
         monthly = defaultdict(list)
-        flags = []
-        for i, shift in enumerate(row, 1):
+        flags = [0] * len(row)
+        for i in day_order:
+            shift = row[i - 1]
             flag = int(shift == 'overtime')
             if (shift in allowed and len(allowed) > 1 and i not in p['locked'].get(sid, {})
                     and i not in p['shiftRequests'].get(sid, {})
@@ -308,7 +311,7 @@ def polish(p, rows, seconds):
                     monthly[s].append(delta)
                     model.add_hint(var, int(shift == s))
                 flag = cell['overtime']
-            flags.append(flag)
+            flags[i - 1] = flag
         if st['noThreeEarly']:
             flags_a = (sum(choices[sid, day].get(s, 0) for s in EARLY_SHIFTS)
                        if (sid, day) in choices else int(shift in EARLY_SHIFTS)

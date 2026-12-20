@@ -2,6 +2,7 @@
 from collections import Counter
 from itertools import combinations
 from time import monotonic
+from .search_order import ranked
 
 WEIGHT = 100
 
@@ -183,7 +184,7 @@ def polish(p, rows, seconds, accept):
                         if after < before:
                             gain = (before[0]-after[0], sum(before)-sum(after))
                             moves.append((gain, first, second, ar, br))
-        for _, first, second, ar, br in sorted(moves, key=lambda v:v[0], reverse=True):
+        for _, first, second, ar, br in ranked(moves, key=lambda v: v[0], reverse=True):
             if monotonic() >= deadline:
                 return rows
             candidate = {**rows, first:ar, second:br}

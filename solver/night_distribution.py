@@ -1,6 +1,7 @@
 """7・14・15日間への夜勤の集中と、期間内の長い空白を減らす。"""
 from collections import Counter
 from time import monotonic
+from .search_order import ranked
 
 POLICY = 'rolling-night-distribution-1'
 GAP_POLICY = 'rolling-night-gap-2'
@@ -177,7 +178,7 @@ def _swap_candidates(p, rows, current, protected, deadline):
             penalty = (current['penalty'] - by_staff[first]['penalty'] - by_staff[second]['penalty']
                        + sum(window['penalty'] for staff_dates in dates for window in _window_stats(n, staff_dates).values()))
             if penalty <= current['penalty']:
-                candidates.append(((gap_max, gap_total, penalty, 2 * len(changed), day, later), first, second, changed))
+                candidates.append(((gap_max, gap_total, penalty, 2 * len(changed)), first, second, changed))
     return candidates
 
 
@@ -194,7 +195,8 @@ def polish(p, rows, deadline, accept):
         current = report(p, rows)
         if not current['gapExcessTotal']:
             break
-        for _, first, second, changed in sorted(_swap_candidates(p, rows, current, protected, deadline)):
+        moves = _swap_candidates(p, rows, current, protected, deadline)
+        for _, first, second, changed in ranked(moves, key=lambda v: v[0]):
             if monotonic() >= deadline:
                 return rows
             candidate = dict(rows)
