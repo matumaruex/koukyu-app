@@ -26,6 +26,7 @@ from .overtime_cycles import eligible as cycle_eligible, carry_in, report as ove
 from .night_remainder import plan as night_remainder_plan, report as night_remainder_report, max_nights
 from .overtime_preference import offsets, score_bounds, active as preference_active, arithmetic_proven, fixed_total_lower_bound
 from .table_rank import table_rank
+from .search_order import shuffled
 
 
 # 連休なしの最少回数を確かめる計算の上限（1回の通信ごと）。確かめられなければ例外のある表は出さない。
@@ -339,9 +340,14 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     def required(expr, key, label):
         model.add(expr).only_enforce_if(guard(key, label))
 
-    for st in p['staff']:
+    # 同点解の選択は探索の乱数だけでなく変数番号にも依存する。
+    # 作成・調整とも変数の登録順だけを変え、勤務条件は元の職員・日付で組み立てる。
+    # 最適化も指定調整もしない成立確認は、短時間での再現性を保つ。
+    order = shuffled if optimize or _repair_reference is not None else list
+    day_order = order(range(n))
+    for st in order(p['staff']):
         sid = st['id']
-        for d in range(n):
+        for d in day_order:
             for shift in SHIFTS:
                 x[sid, d, shift] = model.new_bool_var(f'{sid}_{d}_{shift}')
             model.add(sum(x[sid, d, k] for k in SHIFTS) == 1)

@@ -1,6 +1,7 @@
 """未配布の初案だけ、同じ配分条件の人で仮回数を交換し不足を解消する。"""
 import time
 from .input_data import overtime_profile
+from .search_order import ranked
 from .validator import fixed_overtime_gaps, validate
 
 
@@ -29,9 +30,8 @@ def alternatives(p, planned, errors):
                 continue
             # 中1日の可否が変わる組を優先。同じなら移る回数の少ない順。
             pairs.append((low, high))
-    pairs.sort(key=lambda pair: (not (planned[pair[0]] < 4 <= planned[pair[1]]),
-                                 planned[pair[1]] - planned[pair[0]]))
-    return pairs[:2]
+    return ranked(pairs, key=lambda pair: (not (planned[pair[0]] < 4 <= planned[pair[1]]),
+                                           planned[pair[1]] - planned[pair[0]]))[:2]
 
 
 def acceptable(raw, draft, candidate):

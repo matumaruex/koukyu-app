@@ -1,6 +1,8 @@
 """最小変更・希望との分離・繰り返し調整・不成立を架空データで確認する。"""
 import unittest
 from copy import deepcopy
+from random import Random
+from unittest.mock import patch
 from solver.service import dispatch
 from solver.engine import solve
 from solver.validator import validate
@@ -94,12 +96,22 @@ class BoundaryAdjustmentTests(unittest.TestCase):
                 row = result['assignments']['part']
                 if code == 'rest_streak':
                     self.assertIn('part', [row['1'], row['2']])
+                elif code == 'isolated_work' and 1 in work:
+                    # 初日を休みにする案と、2日目も出勤にする案はどちらも最少。
+                    self.assertEqual(result['changeCount'], 4)
+                    self.assertNotEqual((row['1'], row['2']), ('part', 'off'))
+                    errors = validate(dict(req['input'], adjustments=req['adjustments']), result['assignments'])
+                    self.assertEqual(errors, result['retainedExceptions'])
+                    self.assertLessEqual(len(errors), expected)
+                    for error in errors:
+                        self.assertEqual((error['staff'], error['code']), ('part', code))
+                        self.assertGreater(error['workDay'], 1)
                 else:
                     self.assertEqual(row['1'], 'off' if 1 in work else 'part')
 
 
 class AdjustmentTests(unittest.TestCase):
-    def test_local_and_public_http_handlers_return_the_same_candidate(self):
+    def test_local_and_public_http_handlers_match_with_same_search_order(self):
         import io
         import json
         from api.schedule import handler
@@ -119,7 +131,9 @@ class AdjustmentTests(unittest.TestCase):
         results = []
         for endpoint in (handler, AppHandler):
             conn = Connection()
-            endpoint(conn, ('127.0.0.1', 1234), None)
+            # 同じ探索順を両経路に与え、同点候補の違いと通信経路の違いを切り分ける。
+            with patch('solver.search_order.shuffle', Random(7).shuffle):
+                endpoint(conn, ('127.0.0.1', 1234), None)
             headers, data = bytes(conn.output).split(b'\r\n\r\n', 1)
             self.assertIn(b'200 OK', headers)
             result = json.loads(data)

@@ -7,6 +7,7 @@ from .night_distribution import _window_stats
 from .overtime_cycles import report as cycles
 from .overtime_spacing import burden
 from .period_balance import eligible_shifts, row_cost
+from .search_order import ranked, shuffled
 
 
 def _profile(days, starts, previous):
@@ -90,7 +91,7 @@ def polish(p, rows, deadline, accept):
         if not moves or monotonic() >= deadline:
             break
         previous_cycles = cycles(p, rows)
-        for _, shift, a, b, changed in sorted(moves):
+        for _, shift, a, b, changed in ranked(moves, key=lambda v: v[:2]):
             if monotonic() >= deadline:
                 return rows
             candidate = {**rows, a: dict(rows[a]), b: dict(rows[b])}
@@ -177,9 +178,12 @@ def rotate(p, rows, deadline, accept):
         return rows
     staff = {st['id']: st for st in p['staff'] if st['type'] != 'part'}
     weekend = {i for i in range(p['days']) if (p['start'].weekday() + i) % 7 >= 5}
-    moves = sorted(move for shift in ('night', 'overtime') for move in _pairs(p, rows, shift, weekend, deadline))
+    candidates = (move for shift in ('night', 'overtime') for move in _pairs(p, rows, shift, weekend, deadline))
+    moves = ranked(candidates, key=lambda v: v[:2])
     if not moves or monotonic() >= deadline:
         return rows
+    helper_order = shuffled(staff)
+    day_order = shuffled(range(1, p['days'] - 6))
     previous_cycles = cycles(p, rows)
     before = {}
 
@@ -207,7 +211,7 @@ def rotate(p, rows, deadline, accept):
         x, y = next(iter(extra)), next(iter(deficit))
 
         def dates(sid, source, target):
-            for day in range(1, p['days'] - 6):
+            for day in day_order:
                 if monotonic() >= deadline:
                     return
                 d = str(day)
@@ -216,11 +220,12 @@ def rotate(p, rows, deadline, accept):
                     if safe(sid, row):
                         yield d, row
 
-        left = list(dates(a, x, y))
-        right = list(dates(b, y, x))
+        # 交換済みのマスで回数を戻せるなら、新たな変更を増やさない日を先に試す。
+        left = sorted(dates(a, x, y), key=lambda item: rows[a][item[0]] == candidate[a][item[0]])
+        right = sorted(dates(b, y, x), key=lambda item: rows[b][item[0]] == candidate[b][item[0]])
         for u, first in left:
             for v, second in right:
-                for sid in (staff if u != v else [None]):
+                for sid in (helper_order if u != v else [None]):
                     if monotonic() >= deadline:
                         return rows
                     if sid is not None:

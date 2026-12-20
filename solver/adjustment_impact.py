@@ -7,6 +7,7 @@ from .allocation import ab_ratio_report, early_percent
 from .early_streak import EARLY_SHIFTS
 from .isolated_work import WORK_SHIFTS
 from .period_balance import row_cost
+from .search_order import shuffled
 
 
 def _measures(p, st, row, target):
@@ -77,16 +78,23 @@ def _scope(before, rows):
 
 
 def _ab_choices(p, before, rows):
-    # 自動で変わったA/Bを一つ元に戻し、同じ日の別の人に引き受けてもらう。
-    both = [s['id'] for s in p['staff'] if s['type'] != 'part' and s['dayShiftType'] == 'both']
+    # 自動で変わったA/Bを元に戻し、同じ日の別の人に引き受けてもらう。
+    both = shuffled(s['id'] for s in p['staff'] if s['type'] != 'part' and s['dayShiftType'] == 'both')
     for a in both:
-        for d, now in rows[a].items():
-            old = before[a][d]
-            if {old, now} != {'early', 'late'} or int(d) in p['adjustments'].get(a, {}):
-                continue
+        days = shuffled(d for d, now in rows[a].items()
+                        if {before[a][d], now} == {'early', 'late'} and int(d) not in p['adjustments'].get(a, {}))
+        if not days:
+            continue
+        # 1日ずつ移すと変更人数が増えて採れない場合に、同じ相手へまとめて移す案も調べる。
+        groups = [days] if len(days) > 1 else []
+        groups.extend([d] for d in days)
+        for group in groups:
+            old = {d: before[a][d] for d in group}
+            new = {d: rows[a][d] for d in group}
             for b in both:
-                if rows[b][d] == before[b][d] == old and int(d) not in p['adjustments'].get(b, {}):
-                    yield {**rows, a: {**rows[a], d: old}, b: {**rows[b], d: now}}
+                if all(rows[b][d] == before[b][d] == old[d] and int(d) not in p['adjustments'].get(b, {})
+                       for d in group):
+                    yield {**rows, a: {**rows[a], **old}, b: {**rows[b], **new}}
 
 
 def refine(raw, p, before, first, deadline, allow_wider):
