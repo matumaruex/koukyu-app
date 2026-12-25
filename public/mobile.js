@@ -314,6 +314,11 @@ function prepareWorkSnapshots(){const before={year:state.year,month:state.month,
 function ready(){const meta=metadata();return meta&&['OPTIMAL','FEASIBLE','VALID'].includes(meta.status);}
 function card(title){const e=el('article',undefined,'card');if(title)e.append(el('h2',title));return e;}
 function banner(text,kind=''){return el('div',text,`banner ${kind}`);}
+function helpDetails(title,...paragraphs){
+ const box=el('details');
+ box.append(el('summary',title),...paragraphs.map(text=>el('p',text,'small')));
+ return box;
+}
 function field(text,control){const label=el('label',text,'field');label.append(control);return label;}
 function input(type,value,attrs={}){const e=el('input');e.type=type;e.value=value;for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);return e;}
 function select(entries,value){const e=el('select');for(const[v,t]of entries)e.append(option(v,t));e.value=value;return e;}
@@ -1471,7 +1476,7 @@ function openLandscapeTable(record=null,position={}){
   const saved=location();
   editShift(st,day,()=>openLandscapeTable(null,saved));
  };
- const stale=!record&&workChanged(),build=()=>{let notices=el('div',undefined,'month-notices');const table=monthTable(!record&&!stale&&!state.archiveView,{landscape:true,onEdit:edit,onNotices:value=>{notices=value;}});return {table,notices,status:metadata()?.status,period:`${state.year}年 ${dateLabel(1).split('（')[0]}〜${dateLabel(days()).split('（')[0]}${metadata()?.status==='DRAFT'?'（不足あり）':''}`};},view=record?withSavedTable(record,build):withWorkingTable(build);
+ const stale=!record&&workChanged(),build=()=>{let notices=el('div',undefined,'month-notices');const table=monthTable(!record&&!stale&&!state.archiveView,{landscape:true,onEdit:edit,onNotices:value=>{notices=value;}});return {table,notices,status:metadata()?.status,period:`${state.year}年 ${dateLabel(1).split('（')[0]}〜${dateLabel(days()).split('（')[0]}`};},view=record?withSavedTable(record,build):withWorkingTable(build);
  if(stale)view.notices.append(el('p','最新の条件とは異なる条件で作成した表です。','legend'));
  const d=modal('公休表');$('dialog').setAttribute('aria-label','公休表の横画面');$('dialog').classList.add('landscape-dialog');d.className='landscape-body';
  const scroll=view.table.querySelector?.('.scroll');
@@ -1595,7 +1600,7 @@ function undoSavedTable(){
  savedUndo=null;clearTimeout(tableCheckTimer);tableCheck=null;
  state.day=previous.day;state.error=null;render();toast('反映前の状態に戻しました');
 }
-function renderSaved(view){const c=card('保存した表');c.append(el('p','「開く」で保存時の表を閲覧できます。今の表も残す場合は、反映前に「この表を保存」を使ってください。','muted'));if(!data.savedTables.length)c.append(el('p','まだ保存した表はありません。公休表の「この表を保存」から控えを残せます。','muted'));for(const r of [...data.savedTables].reverse()){const row=el('div',undefined,'saved-table-row');row.append(el('strong',r.name),el('p',r.period+' ／ '+new Date(r.createdAt).toLocaleString('ja-JP'),'muted'),button('開く',()=>previewSavedTable(r),'wide'),button('削除',()=>deleteSavedTable(r.id),'plain danger'));c.append(row);}view.append(c);}
+function renderSaved(view){const c=card('保存した表');if(!data.savedTables.length)c.append(el('p','まだ保存した表はありません。公休表の「この表を保存」から控えを残せます。','muted'));for(const r of [...data.savedTables].reverse()){const row=el('div',undefined,'saved-table-row');row.append(el('strong',r.name),el('p',r.period+' ／ '+new Date(r.createdAt).toLocaleString('ja-JP'),'muted'),button('開く',()=>previewSavedTable(r),'wide'),button('削除',()=>deleteSavedTable(r.id),'plain danger'));c.append(row);}view.append(c);}
 async function openSavedTable(id,{restoreInput=false,restoreSettings=false}={}){
 if(state.busy||state.loadError)return false;
 if(BackgroundJob.load()){state.error='作成結果を再取得するか、受け取りを取り消してから反映してください。';render();return false;}
@@ -1716,7 +1721,7 @@ if(conflict){
 }
 updateChoice();
 fixed.onchange=()=>warning.replaceChildren();
-d.append(lab,el('p','固定は選んだ日だけに適用します。今期内では、夜勤の翌日は明け、翌々日は公休にします。明けの翌日は公休にします。次期の勤務には自動で反映されません。今期の表を保存し、次期の「希望・前期」で「前期の表から取り込む」を選ぶか、前期の勤務を手入力してください。変更後は編集した表の条件を確認します。','muted'),warning,button('変更を反映',async()=>{
+d.append(lab,helpDetails('固定・夜勤と次期への引き継ぎ','固定は選んだ日だけに適用します。今期内では、夜勤の翌日は明け、翌々日は公休にします。明けの翌日は公休にします。次期の勤務には自動で反映されません。今期の表を保存し、次期の「希望・前期」で「前期の表から取り込む」を選ぶか、前期の勤務を手入力してください。変更後は編集した表の条件を確認します。'),warning,button('変更を反映',async()=>{
  if(!editorReady||state.busy||state.loadError||s!==sharedSchedule()||workChanged())return;
  // 再試行中の選択と編集中の元表を分ける。検査中の元表も保存成功までは置き換えない。
  const edited=clone(s),period=key();
@@ -1966,7 +1971,7 @@ function editHistory(id){
 function historyImportDialog(){const d=modal('前期の表を選ぶ'),date=new Date(Date.UTC(state.year,state.month-2,1)),previous=key(date.getUTCFullYear(),date.getUTCMonth()+1),records=data.savedTables.filter(r=>r.period===previous);d.append(el('p','手入力済みの職員は変更しません。未入力の職員だけ、前期の勤務を取り込みます。入力画面には直前5日分を表示します。それ以前の夜勤・明け・公休の並びに確認が必要な場合は7日分を表示します。','muted'));if(!records.length){d.append(el('p','直前の期間の保存表がありません。'),button('入力一覧に戻る',()=>editHistory(),'wide'));return;}const choice=select(records.map(r=>[r.id,r.name]),records[records.length-1].id),error=el('p','','danger');d.append(field('保存した表',choice),error,button('未入力の人だけ取り込む',()=>{const record=records.find(r=>r.id===choice.value),s=schedule(),result=RosterStorage.takeHistory(record,key(),activeStaff(),s.history,SHIFT);if(!result.added){error.textContent='取り込める未入力の職員はいません。';return;}
 if(!withSavedTable(record,completeCurrentTable)&&!confirm(INCOMPLETE_TABLE+' 末尾7日分がそろう職員だけ前期実績を取り込みますか？'))return;
 const old=s.history;s.history=result.history;if(!save(true)){if(old===undefined)delete s.history;else s.history=old;error.textContent=state.storageError;return;}$('dialog').close();render();toast(result.added+'人の前期勤務を取り込みました');},'primary wide'));}
-function settings(){const d=modal('設定・データ');const spread=select([['1','最大1日まで'],['0','全員同じにする']],String(data.preferences.maxExtraOffSpread));const saved=el('p','','muted');saved.setAttribute('role','status');spread.onchange=()=>{data.preferences.maxExtraOffSpread=Number(spread.value);saved.textContent=save()?'この端末に保存しました':state.storageError;render();};d.append(button('必要人数を確認・変更',editStaffing,'wide'),field('余った休みの配り方',spread),saved,el('p','余った休みは、比較対象の職員間で差が1日以内になるよう配分します。「全員同じ」では差を0日にします。公休日数を固定した人は、追加公休の比較には含めません。長期休暇などで今期だけ比較から外す人は、「希望・前期」の希望入力で設定できます。','muted'),el('p','例：最低9日の人が11日、最低8日の人が10日なら、どちらも追加2日で同じです。','muted'),el('p',daysSinceExport()===null?'まだ書き出していません。':`最後の書き出し：${new Date(data.lastExport).toLocaleDateString('ja-JP')}`,'muted'),el('p','バックアップには職員名・入力・保存一覧と、名前を付けていない作業表も全期間分含まれます。作業表付きのファイルは3.137以降で読み込めます。保管先にご注意ください。','muted'),...(canShareBackup()?[button('LINEやドライブに保管する',shareBackup,'wide')]:[]),button('データを書き出す',exportData,'wide'),button('データを読み込む',()=>$('import').click(),'wide'));const help=el('details');help.append(el('summary','計算結果の意味'),el('p','「条件が両立しない」＝登録した条件と前期の仮定では数学的に不可能。「時間内に見つからない」＝不可能かどうかは未確定。','small'),el('p','条件を満たす表でも、じっくり計算すると公平さや勤務バランスが改善する場合があります。最適と確認できた表は、時間を増やしても評価は良くなりません。','small'),el('p','職員名を除いた勤務条件と作成結果を、作成中と結果の受け取りのためサーバーに暗号化して一時記録します。受け取り期限とサーバーでの保管期間はプランによって異なります。Vercelの管理権限を持つ人は内容を確認できます。保存した表と職員名はこのブラウザに保存されます。別の端末へは書き出しファイルで移せます。','small'),el('p','人数は朝7:00・昼10:00・夕17:45を検査します。休憩・資格別配置など、未登録の現場ルールは別途確認してください。','small'));d.append(help,el('p',document.querySelector('footer').textContent,'muted'));}
+function settings(){const d=modal('設定・データ');const spread=select([['1','最大1日まで'],['0','全員同じにする']],String(data.preferences.maxExtraOffSpread));const saved=el('p','','muted');saved.setAttribute('role','status');spread.onchange=()=>{data.preferences.maxExtraOffSpread=Number(spread.value);saved.textContent=save()?'この端末に保存しました':state.storageError;render();};d.append(button('必要人数を確認・変更',editStaffing,'wide'),field('余った休みの配り方',spread),saved,helpDetails('追加公休の配分ルールと計算例','余った休みは、比較対象の職員間で差が1日以内になるよう配分します。「全員同じ」では差を0日にします。公休日数を固定した人は、追加公休の比較には含めません。長期休暇などで今期だけ比較から外す人は、「希望・前期」の希望入力で設定できます。','例：最低9日の人が11日、最低8日の人が10日なら、どちらも追加2日で同じです。'),el('p',daysSinceExport()===null?'まだ書き出していません。':`最後の書き出し：${new Date(data.lastExport).toLocaleDateString('ja-JP')}`,'muted'),el('p','バックアップには職員名・入力・保存一覧と、名前を付けていない作業表も全期間分含まれます。作業表付きのファイルは3.137以降で読み込めます。保管先にご注意ください。','muted'),...(canShareBackup()?[button('LINEやドライブに保管する',shareBackup,'wide')]:[]),button('データを書き出す',exportData,'wide'),button('データを読み込む',()=>$('import').click(),'wide'));const help=el('details');help.append(el('summary','計算結果の意味'),el('p','「条件が両立しない」＝登録した条件と前期の仮定では数学的に不可能。「時間内に見つからない」＝不可能かどうかは未確定。','small'),el('p','条件を満たす表でも、じっくり計算すると公平さや勤務バランスが改善する場合があります。最適と確認できた表は、時間を増やしても評価は良くなりません。','small'),el('p','職員名を除いた勤務条件と作成結果を、作成中と結果の受け取りのためサーバーに暗号化して一時記録します。受け取り期限とサーバーでの保管期間はプランによって異なります。Vercelの管理権限を持つ人は内容を確認できます。保存した表と職員名はこのブラウザに保存されます。別の端末へは書き出しファイルで移せます。','small'),el('p','人数は朝7:00・昼10:00・夕17:45を検査します。休憩・資格別配置など、未登録の現場ルールは別途確認してください。','small'));d.append(help,el('p',document.querySelector('footer').textContent,'muted'));}
 function downloadBackup(){
  if(!confirmBackupOutput(false))return false;
  const file=backupFile(),url=URL.createObjectURL(file);
@@ -2108,7 +2113,7 @@ function undoAdjustment(){
 function openAdjustment(message='',conflictReport=null){
  if(state.busy||state.archiveView||!hasTable()||workChanged())return;
  const d=modal('指定して調整'),s=schedule(),value=adjustmentDraft();d.classList.add('adjustment-dialog');
- d.append(el('p','本来の希望はそのまま。指定を守り、ほかの変更をできるだけ少なくします。候補を見てから採用できます。','muted'),el('p','変更した条件は必ず守ります。同じルールの例外は、比較できた元の表の件数まで引き継ぎます。前期の実績を直した場合、影響を受ける連勤・連休・単独出勤の例外は引き継ぎません。残業間隔の設定がある表は、各人の残業回数も保ちます。画面を開いたままお待ちください。','small'));
+ d.append(helpDetails('調整の仕組みと例外の扱い','本来の希望はそのまま。指定を守り、ほかの変更をできるだけ少なくします。候補を見てから採用できます。','変更した条件は必ず守ります。同じルールの例外は、比較できた元の表の件数まで引き継ぎます。前期の実績を直した場合、影響を受ける連勤・連休・単独出勤の例外は引き継ぎません。残業間隔の設定がある表は、各人の残業回数も保ちます。画面を開いたままお待ちください。'));
  if(message){const alert=el('p',message,'danger');alert.setAttribute('role','alert');d.append(alert);}
  if(conflictReport){
   const issues=conflictReport.issues,known=issues&&(issues.conflicts.length||issues.shortages.length);

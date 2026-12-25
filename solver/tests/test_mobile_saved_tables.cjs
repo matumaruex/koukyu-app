@@ -94,7 +94,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
  const master=harness(raw,{response:async()=>({status:'VALID',validationErrors:[],boundaryComplete:true})});
  master.eval("schedule().assignments={a:{'1':'early'},b:{'1':'off'}};schedule().workSignature=inputData().signature;render();setTab('saved')");
  const source=master.get('data.savedTables[0]'),october=master.get("data.schedules['2026-10'].assignments"),archivesBefore=master.get('data.savedTables');
- assert.equal(master.nodes.view.all('table').length,0);assert(!master.nodes.view.text.includes('コピーして編集'));assert(master.nodes.view.text.includes('今の表も残す場合'));
+ assert.equal(master.nodes.view.all('table').length,0);assert(!master.nodes.view.text.includes('コピーして編集'));assert(!master.nodes.view.text.includes('今の表も残す場合'));
  assert.equal(await master.eval('openSavedTable(data.savedTables[0].id)'),true);assert.equal(master.get('state.tab'),'schedule');assert.equal(master.get('key()'),'2026-09');assert(!master.get('workChanged()'));assert.deepEqual(master.get('schedule().assignments'),source.schedule.assignments);assert.deepEqual(master.get("data.schedules['2026-10'].assignments"),october);assert.deepEqual(master.get('data.savedTables'),archivesBefore);assert.equal(master.confirmations.length,0);
  const reopen=from=>harness(null,{current:JSON.parse(from.values.get('koukyu_v4_data')),stored:{koukyu_v4_work:from.values.get('koukyu_v4_work')}});
  const opened=reopen(master);assert.equal(opened.get('key()'),'2026-09');assert.equal(opened.get('state.tab'),'schedule');assert.deepEqual(opened.get('schedule().assignments'),source.schedule.assignments);assert.deepEqual(opened.get("data.schedules['2026-10'].assignments"),october);assert.equal(opened.calls.length,0);
