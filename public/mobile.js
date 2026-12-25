@@ -1410,7 +1410,7 @@ if(!landscape){const rest=consecutiveRestSummary();if(rest.children.length)wrap.
 if(!landscape){const heading=el('div',undefined,'month-heading'),title=el('h3','公休表　','month-title');title.append(el('span',`${state.year}年 ${dateLabel(1).split('（')[0]}〜${dateLabel(n).split('（')[0]}${meta?.status==='DRAFT'?'（不足あり）':meta?.status==='INVALID'?'（要修正・使用不可）':''}`,'month-period'));heading.append(title);if(onLandscape)heading.append(button('横画面で見る',onLandscape,'primary month-landscape-button screen-only'));wrap.append(heading);}
 if(landscape)table.setAttribute('style',`--landscape-days:${n};--landscape-font-columns:${(10.75+1.55*n).toFixed(2)};--landscape-border-budget:${n+6}px`);
 if(editNotice)wrap.append(editNotice);
-if(editable)wrap.append(el('p','表のマスを押すと、その日の勤務を変更できます。','month-operations muted'));
+if(editable&&!landscape)wrap.append(el('p','表のマスを押すと、その日の勤務を変更できます。','month-operations muted'));
 if(schedule().creationMode==='auto')wrap.append(el('p','採用した最低公休：'+activeStaff().map(st=>st.name+' '+(schedule().selectedQuota?.[st.id]??st.monthlyDaysOff)+'日').join(' ／ '),'legend'));
 const summaryColumns=[['off','公休','公休の日数','休'],['overtime','残業','残業（残）の回数','残'],['night','夜勤','夜勤の回数','夜'],['early','A','A（早出）の回数','A'],['late','B','B（遅出）の回数','B']];const nameHead=el('th','職員','name');nameHead.rowSpan=2;head.append(nameHead);
 for(let d=1;d<=n;d++){const dt=dateAt(d),w=dt.getUTCDay(),cls=w===0?'sun':w===6?'sat':'';const monthStart=d===1||dt.getUTCDate()===1,cell=el('th',landscape?String(dt.getUTCDate()):monthStart?`${dt.getUTCMonth()+1}/${dt.getUTCDate()}`:String(dt.getUTCDate()),cls);if(landscape&&monthStart){cell.prepend(el('small',`${dt.getUTCMonth()+1}月`,'landscape-month'));cell.setAttribute('aria-label',dateLabel(d));}head.append(cell);week.append(el('th','日月火水木金土'[w],cls));}
@@ -1454,7 +1454,7 @@ if(!reportsShown){
  const gaps=overtimeGapNotice();if(gaps)notices.append(gaps);
  const completion=searchCompletionNotice(meta),ratios=monthlyAbRatios(),warning=abRatioNotice(ratios);
  if(completion)notices.append(completion);
- if(warning)notices.append(warning);else if(ratios.rows.length)wrap.append(el('p',abRatioStatus(ratios),'small'));
+ if(warning)notices.append(warning);else if(!landscape&&ratios.rows.length)wrap.append(el('p',abRatioStatus(ratios),'small'));
 }
 if(!reportsShown&&pref?.unmet?.length&&(ready()||meta?.status==='DRAFT')){const map=inputData().map;notices.append(el('p','夜勤後にできなかった希望休（休みは維持）：'+pref.unmet.map(e=>(activeStaff().find(st=>st.id===map[e.staff])?.name||'職員')+' '+dateLabel(e.day)).join('、'),'legend'));}
 if(notices.children.length){if(onNotices)onNotices(notices);else wrap.append(notices);}

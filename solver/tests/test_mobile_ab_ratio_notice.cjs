@@ -13,7 +13,12 @@ assert(warning.text.includes('全体比率：A60％・B40％'));
 assert(warning.text.includes('一人目：A10回・B0回（全体比率での目安はA6回）　片側のみ'));
 assert(warning.text.includes('二人目：A2回・B8回'));
 assert(!warning.text.includes('Aのみ：')&&!warning.text.includes('パート：'));
-assert(h.eval('monthTable(false,{landscape:true})').text.includes('配分に偏り'));
+// 横画面で偏りがある場合も、注意を開いたときだけ詳細を表示する。
+h.ctx.openLandscapeTable();
+const panel=h.nodes['dialog-body'].all('section').find(e=>e.className==='landscape-notice-panel');
+assert(panel.hidden&&panel.text.includes('配分に偏り'));
+assert(!h.nodes['dialog-body'].all('div').find(e=>e.className==='month-wrap').text.includes('月間のA・B配分'));
+h.nodes.dialog.close();
 assert(h.eval('monthTable()').text.includes('配分に偏り'));
 h.ctx.saved=h.get("RosterStorage.capture(data,key(),'保存した表','saved')");
 h.eval("data.staff[0].name='変更後';testSavedSnapshot(saved)");
@@ -27,7 +32,12 @@ h.eval(`schedule().meta={tableSignature:JSON.stringify(schedule().assignments),s
 const current=h.nodes.view.all('article').find(e=>e.id==='roster-result');
 assert(current.text.includes('対象2人中2人が目安内'));
 assert(current.text.includes('勤務の配置全体')&&current.text.includes('計算時間の上限'));
-assert(h.eval('monthTable(false,{landscape:true})').text.includes('対象2人中2人が目安内'));
+assert(h.eval('monthTable()').text.includes('対象2人中2人が目安内'));
+for(const editable of [true,false]){
+ const table=h.eval('monthTable('+editable+',{landscape:true})');
+ assert(!table.text.includes('月間のA・B配分'));
+ assert(!table.text.includes('表のマスを押すと'));
+}
 h.ctx.rows={s0:row(1,0),s1:row(0,0)};
 h.eval('schedule().assignments=clone(rows)');
 assert.equal(h.eval('abRatioNotice()'),null);
