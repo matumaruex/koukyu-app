@@ -73,7 +73,7 @@ function reportLoadError(error){
  state.loadError=true;
  state.error=(error instanceof LockedDayError?error.message:'保存データを読み取れませんでした。')+'元のデータは消していません。「設定」からバックアップを読み込んでください。';
 }
-function checkInputBackup(v){if(!v||!Array.isArray(v.staff)||v.staff.length>40||!v.schedules||typeof v.schedules!=='object'||Array.isArray(v.schedules))throw Error('公休表のバックアップを選んでください。');const ids=new Set();for(const s of v.staff){if(!s||typeof s.id!=='string'||ids.has(s.id)||typeof s.name!=='string'||!['full','fulltime','part'].includes(s.type))throw Error('職員のデータを確認してください。');checkTeam(s.team);checkTeamGroup(s.teamGroup);if(s.dayShiftType!==undefined&&!Object.hasOwn(DAYTYPE,s.dayShiftType))throw Error('日勤の種類はA・B両方、Aのみ、Bのみから選んでください。');if(s.dayShiftFlexible!==undefined&&typeof s.dayShiftFlexible!=='boolean')throw Error('日勤の種類の例外の設定を確認してください。');if(s.excludedByDefault!==undefined&&typeof s.excludedByDefault!=='boolean')throw Error('職員の参加設定を確認してください。');if(s.excludeNightFromConsecutive!==undefined&&typeof s.excludeNightFromConsecutive!=='boolean')throw Error('夜勤の連勤設定を確認してください。');if(s.fixedDaysOff!==undefined&&typeof s.fixedDaysOff!=='boolean')throw Error('公休日数を固定する設定を確認してください。');if(s.noThreeEarly!==undefined&&typeof s.noThreeEarly!=='boolean')throw Error('A・A残の3連続禁止の設定を確認してください。');if(s.avoidIsolatedWork!==undefined&&typeof s.avoidIsolatedWork!=='boolean')throw Error('1日だけの出勤の設定を確認してください。');ConsecutiveRest.check(s.minConsecutiveRest);ConsecutiveRest.checkNone(s.noConsecutiveRest,s.minConsecutiveRest);if(s.nightRemainderPriority!==undefined&&typeof s.nightRemainderPriority!=='boolean')throw Error('夜勤の端数を優先する設定を確認してください。');OvertimePreference.check(s.overtimePreference);OvertimePreference.checkExact(s.overtimeExact);ids.add(s.id);}for(const[k,s]of Object.entries(v.schedules)){if(!/^\d{4}-\d{2}$/.test(k)||!s||typeof s!=='object'||!s.assignments||typeof s.assignments!=='object'||Array.isArray(s.assignments)||!s.requests||typeof s.requests!=='object'||Array.isArray(s.requests))throw Error('勤務表のデータを確認してください。');if(s.dailyRequiredStaff!==undefined){if(!s.dailyRequiredStaff||typeof s.dailyRequiredStaff!=='object'||Array.isArray(s.dailyRequiredStaff))throw Error('日ごとの必要人数を確認してください。');const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();for(const[d,v]of Object.entries(s.dailyRequiredStaff)){if(!/^[1-9]\d?$/.test(d)||Number(d)>n)throw Error('必要人数の日付を確認してください。');normalizeStaffing({requiredStaff:v});}}if(s.excludedStaff!==undefined&&(!Array.isArray(s.excludedStaff)||s.excludedStaff.some(id=>typeof id!=='string')||new Set(s.excludedStaff).size!==s.excludedStaff.length))throw Error('今期に入れる職員の設定を確認してください。');if(s.nightRestRequiredStaff!==undefined&&(!Array.isArray(s.nightRestRequiredStaff)||s.nightRestRequiredStaff.some(id=>typeof id!=='string')||new Set(s.nightRestRequiredStaff).size!==s.nightRestRequiredStaff.length))throw Error('希望休を夜勤後にする職員の設定を確認してください。');if(s.fairnessExcludedStaff!==undefined&&(!Array.isArray(s.fairnessExcludedStaff)||s.fairnessExcludedStaff.some(id=>typeof id!=='string')||new Set(s.fairnessExcludedStaff).size!==s.fairnessExcludedStaff.length))throw Error('公休を比較しない職員の設定を確認してください。');checkExcludedShifts(s,k);if(s.shiftRequests!==undefined){if(!s.shiftRequests||typeof s.shiftRequests!=='object'||Array.isArray(s.shiftRequests))throw Error('希望勤務のデータを確認してください。');const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();for(const row of Object.values(s.shiftRequests)){if(!row||typeof row!=='object'||Array.isArray(row))throw Error('希望勤務のデータを確認してください。');for(const[d,shift]of Object.entries(row))if(!/^[1-9]\d?$/.test(d)||Number(d)>n||!['early','late','overtime','night','part'].includes(shift))throw Error('希望勤務の日付と勤務を確認してください。');}}for(const field of ['adjustments','adjustmentDraft'])if(s[field]!==undefined){const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();checkAdjustments(s[field],n);}for(const field of ['history','locked'])if(s[field]!==undefined&&(!s[field]||typeof s[field]!=='object'||Array.isArray(s[field])))throw Error('前期の勤務と固定勤務を確認してください。');if(s.meta!=null&&(typeof s.meta!=='object'||Array.isArray(s.meta)))throw Error('表の計算結果を確認してください。');for(const [id,values] of Object.entries(s.history||{}))if(!Array.isArray(values)||![5,7].includes(values.length)||values.some(v=>!Object.hasOwn(SHIFT,v)))throw Error('前期の勤務5日分（旧データは7日分）を確認してください。');normalizeLockedDays(s.locked,k,v.staff);if(s.requestReviewed!==undefined&&(!s.requestReviewed||typeof s.requestReviewed!=='object'||Array.isArray(s.requestReviewed)||Object.values(s.requestReviewed).some(v=>typeof v!=='boolean')))throw Error('希望休の確認状態を確認してください。');for(const r of Object.values(s.assignments))if(!r||typeof r!=='object'||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v)))throw Error('勤務表に不明な記号があります。');for(const r of Object.values(s.requests))if(!Array.isArray(r)||r.some(d=>!Number.isInteger(d)||d<1||d>31))throw Error('希望休の日付を確認してください。');validatePaidLeave(s,k);}const lastExport=[v.exportDate,v.lastExport].find(x=>typeof x==='string'&&!Number.isNaN(Date.parse(x)));return {staff:normalizeStaffTeams(v.staff),schedules:v.schedules,preferences:{maxExtraOffSpread:v.preferences?.maxExtraOffSpread===0?0:1,staffing:normalizeStaffing(v.preferences?.staffing)},...(lastExport?{lastExport}:{})};}
+function checkInputBackup(v){if(!v||!Array.isArray(v.staff)||v.staff.length>40||!v.schedules||typeof v.schedules!=='object'||Array.isArray(v.schedules))throw Error('公休表のバックアップを選んでください。');const ids=new Set();for(const s of v.staff){if(!s||typeof s.id!=='string'||ids.has(s.id)||typeof s.name!=='string'||!['full','fulltime','part'].includes(s.type))throw Error('職員のデータを確認してください。');checkTeam(s.team);checkTeamGroup(s.teamGroup);if(s.extensionEndTime!==undefined&&!validExtension(s))throw Error('パートの延長終了時刻を確認してください。');if(s.dayShiftType!==undefined&&!Object.hasOwn(DAYTYPE,s.dayShiftType))throw Error('日勤の種類はA・B両方、Aのみ、Bのみから選んでください。');if(s.dayShiftFlexible!==undefined&&typeof s.dayShiftFlexible!=='boolean')throw Error('日勤の種類の例外の設定を確認してください。');if(s.excludedByDefault!==undefined&&typeof s.excludedByDefault!=='boolean')throw Error('職員の参加設定を確認してください。');if(s.excludeNightFromConsecutive!==undefined&&typeof s.excludeNightFromConsecutive!=='boolean')throw Error('夜勤の連勤設定を確認してください。');if(s.fixedDaysOff!==undefined&&typeof s.fixedDaysOff!=='boolean')throw Error('公休日数を固定する設定を確認してください。');if(s.noThreeEarly!==undefined&&typeof s.noThreeEarly!=='boolean')throw Error('A・A残の3連続禁止の設定を確認してください。');if(s.avoidIsolatedWork!==undefined&&typeof s.avoidIsolatedWork!=='boolean')throw Error('1日だけの出勤の設定を確認してください。');ConsecutiveRest.check(s.minConsecutiveRest);ConsecutiveRest.checkNone(s.noConsecutiveRest,s.minConsecutiveRest);if(s.nightRemainderPriority!==undefined&&typeof s.nightRemainderPriority!=='boolean')throw Error('夜勤の端数を優先する設定を確認してください。');OvertimePreference.check(s.overtimePreference);OvertimePreference.checkExact(s.overtimeExact);ids.add(s.id);}for(const[k,s]of Object.entries(v.schedules)){if(!/^\d{4}-\d{2}$/.test(k)||!s||typeof s!=='object'||!s.assignments||typeof s.assignments!=='object'||Array.isArray(s.assignments)||!s.requests||typeof s.requests!=='object'||Array.isArray(s.requests))throw Error('勤務表のデータを確認してください。');if(s.dailyRequiredStaff!==undefined){if(!s.dailyRequiredStaff||typeof s.dailyRequiredStaff!=='object'||Array.isArray(s.dailyRequiredStaff))throw Error('日ごとの必要人数を確認してください。');const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();for(const[d,v]of Object.entries(s.dailyRequiredStaff)){if(!/^[1-9]\d?$/.test(d)||Number(d)>n)throw Error('必要人数の日付を確認してください。');normalizeStaffing({requiredStaff:v});}}if(s.excludedStaff!==undefined&&(!Array.isArray(s.excludedStaff)||s.excludedStaff.some(id=>typeof id!=='string')||new Set(s.excludedStaff).size!==s.excludedStaff.length))throw Error('今期に入れる職員の設定を確認してください。');if(s.nightRestRequiredStaff!==undefined&&(!Array.isArray(s.nightRestRequiredStaff)||s.nightRestRequiredStaff.some(id=>typeof id!=='string')||new Set(s.nightRestRequiredStaff).size!==s.nightRestRequiredStaff.length))throw Error('希望休を夜勤後にする職員の設定を確認してください。');if(s.fairnessExcludedStaff!==undefined&&(!Array.isArray(s.fairnessExcludedStaff)||s.fairnessExcludedStaff.some(id=>typeof id!=='string')||new Set(s.fairnessExcludedStaff).size!==s.fairnessExcludedStaff.length))throw Error('公休を比較しない職員の設定を確認してください。');checkExcludedShifts(s,k);if(s.shiftRequests!==undefined){if(!s.shiftRequests||typeof s.shiftRequests!=='object'||Array.isArray(s.shiftRequests))throw Error('希望勤務のデータを確認してください。');const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();for(const row of Object.values(s.shiftRequests)){if(!row||typeof row!=='object'||Array.isArray(row))throw Error('希望勤務のデータを確認してください。');for(const[d,shift]of Object.entries(row))if(!/^[1-9]\d?$/.test(d)||Number(d)>n||!['early','late','overtime','night','part'].includes(shift))throw Error('希望勤務の日付と勤務を確認してください。');}}for(const field of ['adjustments','adjustmentDraft'])if(s[field]!==undefined){const n=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5)),0)).getUTCDate();checkAdjustments(s[field],n);}for(const field of ['history','locked'])if(s[field]!==undefined&&(!s[field]||typeof s[field]!=='object'||Array.isArray(s[field])))throw Error('前期の勤務と固定勤務を確認してください。');if(s.meta!=null&&(typeof s.meta!=='object'||Array.isArray(s.meta)))throw Error('表の計算結果を確認してください。');for(const [id,values] of Object.entries(s.history||{}))if(!Array.isArray(values)||![5,7].includes(values.length)||values.some(v=>!Object.hasOwn(SHIFT,v)))throw Error('前期の勤務5日分（旧データは7日分）を確認してください。');normalizeLockedDays(s.locked,k,v.staff);if(s.requestReviewed!==undefined&&(!s.requestReviewed||typeof s.requestReviewed!=='object'||Array.isArray(s.requestReviewed)||Object.values(s.requestReviewed).some(v=>typeof v!=='boolean')))throw Error('希望休の確認状態を確認してください。');for(const r of Object.values(s.assignments))if(!r||typeof r!=='object'||Object.values(r).some(v=>!Object.hasOwn(SHIFT,v)))throw Error('勤務表に不明な記号があります。');for(const r of Object.values(s.requests))if(!Array.isArray(r)||r.some(d=>!Number.isInteger(d)||d<1||d>31))throw Error('希望休の日付を確認してください。');validatePaidLeave(s,k);}const lastExport=[v.exportDate,v.lastExport].find(x=>typeof x==='string'&&!Number.isNaN(Date.parse(x)));return {staff:normalizeStaffTeams(v.staff),schedules:v.schedules,preferences:{maxExtraOffSpread:v.preferences?.maxExtraOffSpread===0?0:1,staffing:normalizeStaffing(v.preferences?.staffing)},...(lastExport?{lastExport}:{})};}
 function checkBackup(v){return RosterStorage.prepare(v,checkInputBackup);}
 // 読み取った文字列をそのまま照合し、旧版や別の画面による更新も検知する。
 let storedInput,storedWork,editorReady=false,storageBlocked=false,editorLeft=false,releaseEditor;
@@ -373,7 +373,9 @@ function editStaff(old){
  const team=select([['','未設定'],...TEAM_GROUPS],old?staffTeamGroup(st):''),teamField=field('チーム（色）',team);
  const participation=input('checkbox',''),start=input('time',st.startTime||'09:00'),end=input('time',st.endTime||'17:00');
  const hours=el('div',undefined,'staff-hours');
- hours.append(field('勤務開始',start),field('勤務終了',end));
+ const extend=input('checkbox',''),until=input('time',st.extensionEndTime||'16:00'),untilField=field('延長終了',until);
+ hours.append(field('勤務開始',start),field('勤務終了',end),
+  check('他のパートが不在の時間帯は延長勤務',extend,st.extensionEndTime),untilField);
  basics.append(el('summary','基本情報'),field('名前',name),field('勤務形態',type),teamField,hours,
   check('公休表に入れる',participation,!old||staffIncluded(st.id)));
  basics.addEventListener('invalid',()=>{basics.open=true;},true);
@@ -420,14 +422,15 @@ function editStaff(old){
  function switchType(){
   const part=type.value==='part';
   teamField.hidden=shifts.hidden=overtime.hidden=noThreeEarlyLabel.hidden=part;
-  hours.hidden=start.disabled=end.disabled=!part;
+  hours.hidden=start.disabled=end.disabled=extend.disabled=!part;
+  untilField.hidden=until.disabled=!part||!extend.checked;
   flexLabel.hidden=dayType.value==='both';
   remainderLabel.hidden=night.value==='none';
   modeField.hidden=otMode.disabled=ot.value!=='yes'||part;
   exactField.hidden=otExact.disabled=otMode.disabled||otMode.value!=='exact';
   guideField.hidden=otPreference.disabled=otMode.disabled||otMode.value!=='guide';
  }
- type.onchange=dayType.onchange=night.onchange=ot.onchange=otMode.onchange=switchType;
+ extend.onchange=type.onchange=dayType.onchange=night.onchange=ot.onchange=otMode.onchange=switchType;
  switchType();
  form.onsubmit=e=>{
   e.preventDefault();
@@ -440,6 +443,9 @@ function editStaff(old){
    teamName=checkTeamGroup(team.value);
    if(teamName===undefined)throw Error('チームを選んでください。');
   }catch(e){basics.open=true;showError(e.message);return;}
+  if(part&&extend.checked&&(!until.value||until.value<=end.value)){
+   basics.open=true;until.focus();showError('延長終了は勤務終了より後にしてください。');return;
+  }
   const participationChanged=!!old&&participation.checked!==staffIncluded(old.id);
   const record={
    id:old?.id||`staff_${crypto.randomUUID()}`,name:name.value.trim(),team:st.team||'',teamGroup:teamName,
@@ -453,6 +459,7 @@ function editStaff(old){
    canOvertime,overtimeExact:canOvertime&&otMode.value==='exact'?Number(otExact.value):null,
    overtimePreference:canOvertime?Number(otPreference.value):0,
    maxConsecutive:Number(cons.value),allowConsecutivePlus1:plus.checked,maxDaysPerWeek:st.maxDaysPerWeek||3,
+   ...(part&&extend.checked?{extensionEndTime:until.value}:{}),
    ...(part?{startTime:start.value,endTime:end.value}:Object.fromEntries(['startTime','endTime'].filter(f=>old?.[f]!==undefined).map(f=>[f,old[f]])))
   };
   if(!record.name){basics.open=true;name.focus();showError('名前を入力してください。');return;}
@@ -1408,6 +1415,27 @@ for(const st of staff){
 }
 return box;}
 
+function validExtension(st){
+ const time=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
+ return st.type==='part'&&time(st.endTime)&&time(st.extensionEndTime)&&st.endTime<st.extensionEndTime;
+}
+// 他のパートの通常勤務を開始順につなぐ。延長分を互いの判定に使わない。
+function partExtensionDays(st,parts,rows,n){
+ const result=new Set();
+ if(!validExtension(st))return result;
+ for(let d=1;d<=n;d++){
+  if(rows[st.id]?.[d]!=='part')continue;
+  let covered=st.endTime;
+  for(const other of parts){
+   if(other.id===st.id||rows[other.id]?.[d]!=='part'||!other.startTime||!other.endTime)continue;
+   if(other.startTime>covered)break;
+   if(other.endTime>covered)covered=other.endTime;
+   if(covered>=st.extensionEndTime)break;
+  }
+  if(covered<st.extensionEndTime)result.add(d);
+ }
+ return result;
+}
 function monthTable(editable=false,{onLandscape=null,reportsShown=false,landscape=false,onNotices=null,actions=null,editNotice=null,onEdit=editShift}={}){const n=days(),meta=metadata(),manual=manualEntries(),exMap=inputData().map,flagged=new Set((meta?.ruleExceptions||[]).filter(e=>e.day).flatMap(e=>['no_consecutive_rest','rest_streak'].includes(e.code)?Array.from({length:e.end-Math.max(1,e.start)+1},(_,i)=>exMap[e.staff]+':'+(Math.max(1,e.start)+i)):[exMap[e.staff]+':'+e.day])),wrap=el('div',undefined,'month-wrap'),sc=el('div',undefined,'scroll'),table=el('table',undefined,'month-table'),head=el('tr'),week=el('tr');
 for(const {st,day} of manual)flagged.add(st.id+':'+day);
 if(activeStaff().some(st=>st.minConsecutiveRest||st.noConsecutiveRest))wrap.classList.add('has-rest-summary');
@@ -1421,8 +1449,15 @@ const summaryColumns=[['off','公休','公休の日数','休'],['overtime','残�
 for(let d=1;d<=n;d++){const dt=dateAt(d),w=dt.getUTCDay(),cls=w===0?'sun':w===6?'sat':'';const monthStart=d===1||dt.getUTCDate()===1,cell=el('th',landscape?String(dt.getUTCDate()):monthStart?`${dt.getUTCMonth()+1}/${dt.getUTCDate()}`:String(dt.getUTCDate()),cls);if(landscape&&monthStart){cell.prepend(el('small',`${dt.getUTCMonth()+1}月`,'landscape-month'));cell.setAttribute('aria-label',dateLabel(d));}head.append(cell);week.append(el('th','日月火水木金土'[w],cls));}
 for(const [shift,label,description,compactLabel] of summaryColumns){const th=el('th',landscape?compactLabel:label,'total count-'+shift);th.rowSpan=2;th.setAttribute('aria-label',description);head.append(th);}
 table.append(head,week);
+const parts=activeStaff().filter(st=>st.type==='part').sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||''));
 for(const group of rosterTeams()){
-for(const st of group.staff){const a=schedule().assignments[st.id]||{},values=Array.from({length:n},(_,i)=>a[i+1]),row=el('tr',undefined,'roster-staff-row');const nameCell=el('th',landscape?st.name.replace(/\s+/gu,''):st.name,'name'+(group.code?' team-'+group.code:''));if(landscape)nameCell.setAttribute('title',st.name);nameCell.setAttribute('aria-label',st.name+(group.code?'（'+(group.code==='part'?'パート':'区分'+group.code)+'）':''));row.append(nameCell);for(let d=1;d<=n;d++){const td=weekendCell(el('td',undefined,a[d]||''),d),excepted=flagged.has(st.id+':'+d);td.append(el('span',shiftText(st.id,d,a[d]),'shift-mark'));if(schedule().adjustments?.[st.id]?.[d]){td.classList.add('adjusted');td.append(el('small','調','adjustment-mark'));td.setAttribute('title','作成後の調整指定');}if(excepted)td.classList.add('exception');if((schedule().requests?.[st.id]||[]).includes(d)||schedule().shiftRequests?.[st.id]?.[d]){td.classList.add('wished');}const excluded=exclusionsAt(st.id,d);
+for(const st of group.staff){
+const extensions=partExtensionDays(st,parts,schedule().assignments,n);
+const a=schedule().assignments[st.id]||{},values=Array.from({length:n},(_,i)=>a[i+1]),row=el('tr',undefined,'roster-staff-row');const nameCell=el('th',landscape?st.name.replace(/\s+/gu,''):st.name,'name'+(group.code?' team-'+group.code:''));if(landscape)nameCell.setAttribute('title',st.name);nameCell.setAttribute('aria-label',st.name+(group.code?'（'+(group.code==='part'?'パート':'区分'+group.code)+'）':''));row.append(nameCell);for(let d=1;d<=n;d++){const td=weekendCell(el('td',undefined,a[d]||''),d),excepted=flagged.has(st.id+':'+d);
+ const extended=extensions.has(d);
+ td.append(el('span',extended?'P残':shiftText(st.id,d,a[d]),extended?'shift-mark part-extension':'shift-mark'));
+ if(extended&&!editable)td.setAttribute('aria-label',st.name+' '+dateLabel(d)+' パート延長勤務');
+ if(schedule().adjustments?.[st.id]?.[d]){td.classList.add('adjusted');td.append(el('small','調','adjustment-mark'));td.setAttribute('title','作成後の調整指定');}if(excepted)td.classList.add('exception');if((schedule().requests?.[st.id]||[]).includes(d)||schedule().shiftRequests?.[st.id]?.[d]){td.classList.add('wished');}const excluded=exclusionsAt(st.id,d);
 if(excluded.length){
  td.classList.add('excluded-wish');
  td.setAttribute('title',(schedule().adjustments?.[st.id]?.[d]?'作成後の調整指定 ／ ':'')+'除外希望：'+exclusionText(excluded));
@@ -1435,7 +1470,10 @@ if(editable){
   const hint='固定は'+shiftText(st.id,d,pin,true)+'です';
   td.setAttribute('title',td.title?td.title+' ／ '+hint:hint);
  }else if(pin)td.classList.add('locked');
- td.tabIndex=0;td.setAttribute('role','button');td.setAttribute('aria-label',`${st.name} ${dateLabel(d)} ${shiftText(st.id,d,a[d],true)}${lockLabel}${excepted?'（例外）':''}${excluded.length?'（除外希望：'+exclusionText(excluded)+'）':''}を変更`);td.onclick=()=>{if(!state.busy){state.day=d;onEdit(st,d);}};td.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();td.onclick();}};td.classList.add('editable');}row.append(td);}for(const [shift,label] of summaryColumns){const count=values.filter(k=>k===shift).length,cell=el('td',String(count),'total count-'+shift);const paid=shift==='off'?values.filter((k,i)=>k==='off'&&paidLeaveAt(st.id,i+1)).length:0,description=`${st.name} ${label}：${count}${shift==='off'?'日':'回'}${paid?'（有給'+paid+'日を含む）':''}`;cell.setAttribute('aria-label',description);if(paid)cell.setAttribute('title',description);row.append(cell);}table.append(row);}}
+ td.tabIndex=0;td.setAttribute('role','button');td.setAttribute('aria-label',`${st.name} ${dateLabel(d)} ${extended?"パート延長勤務":shiftText(st.id,d,a[d],true)}${lockLabel}${excepted?'（例外）':''}${excluded.length?'（除外希望：'+exclusionText(excluded)+'）':''}を変更`);td.onclick=()=>{if(!state.busy){state.day=d;onEdit(st,d);}};td.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();td.onclick();}};td.classList.add('editable');}row.append(td);}
+for(const [shift,label] of summaryColumns){
+ const partTotal=shift==='overtime'&&st.type==='part';
+ const count=partTotal?extensions.size:values.filter(k=>k===shift).length,cell=el('td',String(count),'total count-'+shift);const paid=shift==='off'?values.filter((k,i)=>k==='off'&&paidLeaveAt(st.id,i+1)).length:0,description=`${st.name} ${partTotal?"延長勤務":label}：${count}${shift==='off'?'日':'回'}${paid?'（有給'+paid+'日を含む）':''}`;cell.setAttribute('aria-label',description);if(paid)cell.setAttribute('title',description);row.append(cell);}table.append(row);}}
 const counts=Array.from({length:n},(_,i)=>countsAt(i+1));
 // 人数欄も勤務の日付にそろえ、右端の個人集計の下は空欄にする。
 function countRow(label,cls='count-row'){const row=el('tr',undefined,cls),name=el('th','','name');name.setAttribute('aria-label',label+'の人数');row.append(name);return row;}
