@@ -409,6 +409,7 @@ dialog.landscape-dialog{position:fixed;inset:0;margin:0;width:100vw;width:100dvw
 
 /* 表に出ている勤務と別の勤務が固定されているマス */
 .month-table td.lock-conflict{outline:2px dashed #ad271c;outline-offset:-2px}
+.month-table .part-extension{font-size:.86em;font-weight:700;letter-spacing:-.04em;white-space:nowrap}
 
 /* 職員の編集。前期・希望入力と共用のダイアログには適用しない。 */
 .staff-settings .dialog-heading h2{overflow-wrap:anywhere}
