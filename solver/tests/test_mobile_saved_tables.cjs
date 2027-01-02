@@ -8,6 +8,22 @@ const manual=['off','off','off','off','off','off','nightOff'];
 const raw={staff,schedules:{'2026-09':{assignments:{a:row,b:row},requests:{a:[6]},previous:{assignments:{a:{...row,'30':'off'},b:row},locked:{},meta:null}},'2026-10':{assignments:{a:{'1':'off'}},requests:{a:[7]},history:{a:manual},locked:{a:{'8':'early'}}}},preferences:{maxExtraOffSpread:1,staffing:{requiredStaff:[4,4,4],maxReducedSundays:3}}};
 const clone=x=>JSON.parse(JSON.stringify(x));
 (async()=>{
+ for(const restoreInput of [false,true]){
+  const h=harness(raw,{response:async()=>({status:'VALID',validationErrors:[],boundaryComplete:true})});
+  h.eval(`{
+   const r=data.savedTables[0],s=data.schedules[r.period];
+   s.adjustments={a:{1:'early'}};s.adjustmentDraft={a:{2:'late'}};
+   r.schedule.adjustments={a:{1:'off'}};
+   savedApplyDialog(r);
+  }`);
+  assert(h.nodes['dialog-body'].text.includes('調整指定と調整案は引き継ぎません'));
+  const saved=h.get('data.savedTables[0]');
+  assert(await h.ctx.openSavedTable(saved.id,{restoreInput}));
+  assert(h.get('!schedule().adjustments&&!schedule().adjustmentDraft&&!inputData().p.adjustments'));
+  assert.deepEqual(h.get('schedule().assignments'),saved.schedule.assignments);
+  assert.deepEqual(h.get('data.savedTables[0]'),saved);
+ }
+
  // 職員画面で保存した日数・氏名・固定指定を、タブ移動・旧表の読込・再読込で維持する。
  const tabs=harness(raw,{response:async()=>({status:'VALID',validationErrors:[],boundaryComplete:true})});
  const archive=tabs.get('data.savedTables[0]');
