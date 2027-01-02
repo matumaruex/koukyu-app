@@ -797,15 +797,11 @@ if(short(r)!==null)parts.push('人数不足 '+change(short(first)??short(r),shor
 if(Number.isInteger(r.allocation?.overtimeTotal))parts.push('残 '+change(first.allocation?.overtimeTotal??r.allocation.overtimeTotal,r.allocation.overtimeTotal,'回'));
 if(!r.allocation?.overtimePreferred&&Number.isInteger(r.allocation?.overtimeSpread))parts.push('残業の差 '+change(first.allocation?.overtimeSpread??r.allocation.overtimeSpread,r.allocation.overtimeSpread,'回'));
 return `続きを計算しています。いまは${stage}を調整中${parts.length?`（${parts.join('・')}）`:''}。`;}
-// 計算で不成立になったときの説明。条件が少なければ名前と日付で示し、多ければ見直す候補を出す。
+// 計算で不成立になったときの説明。計算で得た条件だけを示し、希望休の人数などから原因を推測しない。
 function solverIssues(groups,map){const names=Object.keys(map).map(r=>(activeStaff().find(st=>st.id===map[r])?.name||''));
 const tidy=g=>String(g).replaceAll('A残','残').replace(/職員(\d+)/g,(m,i)=>names[i-1]||m).replace(/(\d{4})-(\d{2})-(\d{2})/g,(m,y,mo,d)=>{const t=new Date(Date.UTC(+y,+mo-1,+d));return `${+mo}月${+d}日（${'日月火水木金土'[t.getUTCDay()]}）`;});
 if(groups.length)return {lead:'次の条件が同時には成り立ちません（関係の薄い条件が混ざることがあります）。',items:groups.map(tidy)};
-const s=schedule(),items=[],counts=[];for(let d=1;d<=days();d++){const a=activeStaff().filter(st=>(s.requests[st.id]||[]).includes(d));if(a.length>=2)counts.push([d,a]);}
-counts.sort((a,b)=>b[1].length-a[1].length).slice(0,3).forEach(([d,a])=>items.push(`${dateLabel(d)}は希望休が${a.length}人：${a.map(st=>st.name).join('、')}`));
-const weekendNight=activeStaff().filter(st=>st.type!=='part'&&st.nightShiftType==='all').length;if(weekendNight<=3)items.push(`金土日の夜勤に入れる職員が${weekendNight}人です。`);const overtime=activeStaff().filter(st=>st.type!=='part'&&st.canOvertime).length;if(overtime<=2)items.push(`残（通し）ができる職員が${overtime}人です。朝と夕方の人数が足りなくなりやすくなります。`);
-items.push('公休の日数・固定設定、連休の必須回数、連勤上限、残できる人、パートの勤務時間');
-return {lead:'原因を自動で絞り込めませんでした。次の点を見直してください。',items};}
+return {lead:'今回の計算では、表を作れない原因を特定できませんでした。',items:[]};}
 function gapMinimumNote(ids,map){
  if(!Array.isArray(ids)||!ids.length)return '';
  const staff=activeStaff(),names=ids.map(id=>staff.find(st=>st.id===map[id])?.name).filter(Boolean);
@@ -828,9 +824,29 @@ function fixedGapIssues(conflicts,map){
  });
  return {lead:'前期実績・希望勤務・固定勤務・調整指定で決まる次の残業が、今回の配分と両立しません。',items};
 }
+// 夜勤は毎日1人。作業表の勤務は数えず、今回の入力で夜勤が確定する人を日ごとに数える。
+function nightConflicts({p,map},adjustments=p.adjustments){
+ const names=new Map(activeStaff().map(st=>[st.id,st.name])),conflicts=[];
+ const sources=[[p.shiftRequests,'希望夜勤','wish'],[p.locked,'固定','lock'],[adjustments,'調整指定','adjust']];
+ const n=days();
+ for(let day=1;day<=n;day++){
+  const entries=[],actions=[];
+  for(const st of p.staff){
+   const id=map[st.id],labels=[];
+   for(const [rows,label,target] of sources){
+    if(rows?.[st.id]?.[day]!=='night')continue;
+    labels.push(label);
+    if(target!=='adjust'||!actions.some(a=>a.target==='adjust'))actions.push({id,day,target});
+   }
+   if(labels.length)entries.push(names.get(id)+'（'+labels.join('・')+'）');
+  }
+  if(entries.length>1)conflicts.push({day,actions,text:dateLabel(day)+'は夜勤が'+entries.length+'人に指定されています。夜勤は1日1人です。'+entries.join('、')});
+ }
+ return conflicts;
+}
 // 不成立の計算を説明するだけ。希望・前期の変更や、下書きを止める判定には使わない。
 function certainIssues({p,map},adjustments=p.adjustments){
- const conflicts=[],limits=[],shortages=[],n=days(),off=Array.from({length:n+1},()=>new Set()),ambiguous=new Set();
+ const conflicts=nightConflicts({p,map},adjustments),limits=[],shortages=[],n=days(),off=Array.from({length:n+1},()=>new Set()),ambiguous=new Set();
  const names=new Map(activeStaff().map(st=>[st.id,st.name]));
  for(const st of p.staff){
   const remote=st.id,id=map[remote],name=names.get(id),past=p.history[remote],required=new Map(),rest=new Set();
@@ -945,8 +961,9 @@ function issueSummary(box,{conflicts,shortages},currentTarget=null){
   for(const item of list.slice(3))more.append(el('p',item.text));
   box.append(more);
  }
- if(list[0].target!==currentTarget){
-  const jump=issueAction(list[0]);if(jump)box.append(jump);
+ for(const action of list[0].actions||[list[0]]){
+  if(action.target===currentTarget)continue;
+  const jump=issueAction(action);if(jump)box.append(jump);
  }
 }
 function failurePanel(f){
@@ -954,29 +971,27 @@ function failurePanel(f){
  const issues=f.issues??{conflicts:[],shortages:[]};
  const certain=issues.conflicts.length+issues.shortages.length;
  issueSummary(box,issues);
+ if(f.inputOnly)return box;
  if(f.scope)box.append(el('p',f.scope));
  if(f.missingHistory)box.append(el('p','前期が未入力の人は、公休と仮定した結果です。','small'));
  // 確定した問題と、条件を緩めて探した一例を混ぜない。
  const info=certain?el('details'):box;
  if(certain)info.append(el('summary','計算で調べた条件を見る'));
  for(const t of f.notes)info.append(el('p',t));
- const list=el('ul');for(const t of f.items.slice(0,8))list.append(el('li',t));info.append(list);
+ if(f.items.length){const list=el('ul');for(const t of f.items.slice(0,8))list.append(el('li',t));info.append(list);}
  if(f.items.length>8){
   const more=el('details'),rest=el('ul');
   for(const text of f.items.slice(8))rest.append(el('li',text));
   more.append(el('summary',`残り${f.items.length-8}件を表示`),rest);
   info.append(more);
  }
- const eligible=activeStaff().filter(st=>st.type!=='part'&&st.canOvertime);
- if(eligible.length&&inputData().p.overtimeGapTiers)info.append(el('p','中1日の残業には月4回以上が必要です。中1日で3回連続する残業は禁止です。'));
- const fixed=eligible.filter(st=>st.overtimeExact!=null);
- if(fixed.length)info.append(el('p','残業の確定数：'+fixed.map(st=>`${st.name} ${st.overtimeExact}回（今期上限${overtimeProfile(st).cap}回）`).join('、')));
  const rules=certain?info:el('details');
  if(!certain){rules.append(el('summary','作成時のルール'));box.append(rules);}
+ if(inputData().p.overtimeGapTiers&&activeStaff().some(st=>st.type!=='part'&&st.canOvertime))rules.append(el('p','中1日の残業には月4回以上が必要です。中1日で3回連続する残業は禁止です。'));
  rules.append(el('p','人数不足は表に表示して出力します。夜勤は毎日1人必要です。連勤上限・日勤の種類（許可した人）・連休なし・夜勤の端数・連休の回数の差は、守ると作れないときだけ最小限破って表に表示します。それ以外が両立しない場合は、条件の見直しが必要です。','small'));
  if(certain)box.append(info);
  else{
-  const row=el('div',undefined,'actions');row.append(button('希望を見直す',()=>setTab('requests'),'secondary'),button('職員の条件を見直す',()=>setTab('staff'),'secondary'));box.append(row);
+  const row=el('div',undefined,'actions');row.append(button('希望・前期を開く',()=>setTab('requests'),'secondary'),button('職員設定を開く',()=>setTab('staff'),'secondary'));box.append(row);
  }
  return box;
 }
@@ -1834,6 +1849,14 @@ if(!resumed&&BackgroundJob.load()){state.error='前の作成結果を再取得�
 ensureWorkSnapshot();persistWork();if(storageBlocked)return;if(!activeStaff().length){state.error='今期に入れる職員を1人以上オンにしてください。';render();return;}
 const s=schedule(),payload=clone(inputData()),improve=mode==='improve'||mode===60,initial=improve&&!workChanged()&&(ready()||metadata()?.status==='DRAFT')?toRemote(s.assignments,payload.map):undefined,generation=state.generation=(state.generation||0)+1;
 const previous=hasTable(),sourceTable=JSON.stringify(s.assignments);
+if(!resumed&&mode==='new'){
+ const conflicts=nightConflicts(payload);
+ if(conflicts.length){
+  state.error=null;state.creationFailure=null;
+  state.failure={title:'夜勤の指定が重なっています',signature:payload.signature,inputOnly:true,issues:{conflicts,shortages:[]}};
+  render();showCreationSection('creation-panel');return;
+ }
+}
 // 新しい期間の最初の作成だけ。配布済みか判別できない作業表・控えには広い交換を使わない。
 // 勤務条件ではなくこの依頼だけの許可。署名、旧控え、次の入力には残さない。
 if(mode==='new'&&!resumed&&!previous&&!s.previous&&!payload.p.adjustments&&
@@ -1903,11 +1926,12 @@ if(run.best){
 else if(previous&&(run.error||r?.status==='UNKNOWN')){state.error='計算を完了できなかったため、元の表を保持しました。';}
 else if(run.error)state.error=typeof run.error==='string'?run.error:run.error.message;
 else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConflicts,payload.map),diagnosisIssues(r.diagnosis,payload.map)].filter(Boolean);
- if(r.conflictGroups?.length||!reports.length)reports.push(solverIssues(r.conflictGroups||[],payload.map));
- const [first,...additional]=reports;
+ const issues=certainIssues(payload);
+ if(r.conflictGroups?.length||(!reports.length&&!issues.conflicts.length))reports.push(solverIssues(r.conflictGroups||[],payload.map));
+ const [first={items:[]},...additional]=reports;
  const items=[...first.items];
  for(const report of additional)items.push(...report.items.map(text=>report.lead+' '+text));
- const issues=certainIssues(payload),limited=Array.isArray(r.fixedGapConflicts)&&temporaryOvertime(payload.p);
+ const limited=Array.isArray(r.fixedGapConflicts)&&temporaryOvertime(payload.p);
  const title=issues.conflicts[0]?.limit?'固定の公休日数を超えています':issues.conflicts.length?'入力が重なっています':limited?'今回の残業の仮配分では表を作れません':'この条件では表を作れません';
  let scope='';
  if(!issues.conflicts.length){
@@ -2269,6 +2293,9 @@ function showAdjustmentCandidate(c,expanded=false){
  const d=modal(expanded?'未配布の別案を確認':'調整候補を確認'),r=expanded?c.wider:c.result;
  d.classList.add('adjustment-dialog');$('dialog').scrollTop=0;
  const name=id=>data.staff.find(st=>st.id===c.payload.map[id])?.name||'職員';
+ // 土日の回数は調整候補の比較画面だけで非表示にする。候補の選定には影響させない。
+ const visible=e=>!['土日出勤','土日の夜勤','土日の残業'].includes(e.label);
+ const changes=(r.personalChanges||[]).filter(visible);
  const change=e=>name(e.staff)+'　'+e.label+'：'+e.before+' → '+e.after;
  // 同じ人の複数の変化は最初の一つを見せ、残りをまとめて開けるようにする。
  function impact(parent,items,title){
@@ -2287,7 +2314,7 @@ function showAdjustmentCandidate(c,expanded=false){
  d.append(el('strong',adjustmentSize(r)+'を変更'),el('p','指定 '+specified+'マス ＋ 自動調整 '+(r.changeCount-specified)+'マス','small'));
  d.append(el('p',expanded?'変更を増やし、負担を減らす案です。':r.minimumChangesProven?'今回の条件で変更マス数は最少です。':'条件を満たす候補です。変更マス数が最少かは未確認です。','muted'));
  const warnings=el('div',undefined,'adjustment-warnings');warnings.append(el('h3','元の表より悪くなる点'));
- impact(warnings,r.personalChanges?.filter(e=>e.worse)||[],'ほかに悪くなる点');
+ impact(warnings,changes.filter(e=>e.worse),'ほかに悪くなる点');
  d.append(warnings);
  const night=nightPreferencePanel(r);if(night.children.length)d.append(night);
  if(r.retainedExceptions?.length)d.append(banner('元の表から許容した例外：'+r.retainedExceptions.map(e=>exceptionText(e,c.payload.map)).join('／')));
@@ -2301,10 +2328,10 @@ function showAdjustmentCandidate(c,expanded=false){
  }
  if(c.wider){
   d.append(el('h3','変更を抑えた案 → 未配布の別案'),el('p',adjustmentSize(c.result)+' → '+adjustmentSize(c.wider)));
-  impact(d,c.wider.vsMinimum.filter(e=>e.better),'ほかに良くなる点');
+  impact(d,c.wider.vsMinimum.filter(e=>e.better&&visible(e)),'ほかに良くなる点');
   d.append(button(expanded?'変更を抑えた案に戻る':'別案の変更を見る',()=>showAdjustmentCandidate(c,!expanded),'secondary wide'));
  }
- const other=r.personalChanges?.filter(e=>!e.worse)||[];
+ const other=changes.filter(e=>!e.worse);
  if(other.length){
   const more=el('details');more.append(el('summary','ほかの変化（'+other.length+'件）'));
   for(const e of other)more.append(el('p',change(e)));

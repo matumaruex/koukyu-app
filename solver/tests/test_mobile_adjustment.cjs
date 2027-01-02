@@ -88,10 +88,10 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  const change={staff:'s1',label:'残業の最短間隔',before:'9日',after:'3日',worse:true,better:false};
  const blank={...change,label:'残業の最長空白',before:'14日',after:'23日'};
  function options(){
-  const first={...response({}),balanceAfter:{nightSpread:0},personalChanges:[change,blank]};
+  const first={...response({}),balanceAfter:{nightSpread:0},personalChanges:[{...change,label:'土日出勤'},change,blank,{...change,label:'土日の夜勤',worse:false}]};
   const alt=structuredClone(first);
   Object.assign(alt,{status:'FEASIBLE',minimumChangesProven:false,personalChanges:[],changeCount:4,
-   vsMinimum:[{...change,before:'3日',after:'15日',better:true,worse:false}]});
+   vsMinimum:[{...change,label:'土日の残業',better:true,worse:false},{...change,before:'3日',after:'15日',better:true,worse:false}]});
   for(const staff of ['s0','s1']){
    alt.assignments[staff][2]='early';
    alt.differences.push({staff,day:2,before:'off',after:'early',specified:false});
@@ -105,6 +105,8 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  more.ctx.storeAdjustment('a',1,'late');
  await more.ctx.runAdjustment();
  assert(!more.calls.at(-1).allowWider);
+ assert(!body['dialog-body'].text.includes('土日'));
+ assert(!body['dialog-body'].text.includes('ほかの変化'));
  assert(body['dialog-body'].text.includes('架空B　残業の最短間隔：9日 → 3日'));
  assert(body['dialog-body'].all('details').some(node=>node.text.includes('架空B　残業の最長空白：14日 → 23日')));
  assert(!body['dialog-body'].text.includes('悪化はありません'));
@@ -114,6 +116,7 @@ const reopen=h=>harness(null,{current:JSON.parse(h.values.get('koukyu_v4_data'))
  const before=more.get('schedule()');
  await more.click('この指定で調整する');await new Promise(setImmediate);
  assert.equal(more.calls.at(-1).allowWider,true);
+ assert(!body['dialog-body'].text.includes('土日'));
  assert(body['dialog-body'].text.includes('2人・1日・2マス → 2人・2日・4マス'));
  await more.click('別案の変更を見る');assert(!body['dialog-body'].text.includes('最少'));
  await more.click('変更を抑えた案に戻る');assert(body['dialog-body'].text.includes('最少'));
