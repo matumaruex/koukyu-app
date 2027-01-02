@@ -7,6 +7,7 @@ from solver.input_data import normalize
 from solver.validator import validate
 from solver.rest_streak import ranges, count, POLICY
 from solver.tests.test_night_fairness import six_staff
+from solver.tests.rest_fixtures import day_worker
 
 SCREEN = dict(seconds=8, qualityFirst=True, allowStaffingShortfall=True, allowRuleExceptions=True)
 
@@ -96,7 +97,9 @@ class RestStreakTests(unittest.TestCase):
         self.assertEqual(r['restStreak']['minimum'],0);self.assertNotIn('restStreakExceptions',r)
 
     def test_single_work_rule_is_preserved_before_rest_cap(self):
-        raw=setting(monthlyDaysOff=22,avoidIsolatedWork=True)
+        raw = day_worker()
+        raw.update(excludeNightFromConsecutive=True, partWeeklyLimit=False, maxConsecutiveOff=3)
+        raw['staff'][0].update(fixedDaysOff=True, monthlyDaysOff=22, avoidIsolatedWork=True)
         r=dispatch(dict(SCREEN,input=raw));self.assertIn('assignments',r)
         self.assertEqual(r['isolatedWork']['minimum'],0)
         self.assertEqual(r['restStreak']['minimum'],10)

@@ -33,7 +33,7 @@ const label=(h,text)=>h.nodes['dialog-body'].all('label').find(l=>l.text.include
  const check=async errors=>{const v=harness(raw,{response:async()=>({status:'INVALID',validationErrors:errors,boundaryComplete:true})});
   v.eval("schedule().assignments=fullMonth({a:{'1':'early'},b:{'1':'off'}},days());schedule().workSignature=inputData().signature;");await v.ctx.validateCurrent();return v;};
  let v=await check([consecutive]);assert.equal(v.get('schedule().meta.status'),'VALID');assert.equal(v.get('schedule().meta.ruleExceptions.length'),1);assert.equal(v.get('ready()'),true);
- const unconfirmed='この表には勤務条件の例外があります。避けられるかは未確認です。';
+ const unconfirmed='例外の最少件数は未確認です。';
  assert(v.nodes.view.text.includes(unconfirmed));v.ctx.openLandscapeTable();assert(v.nodes['dialog-body'].text.includes(unconfirmed));
  await v.click('閉じる');v.eval('saveTableDialog()');await v.click('保存する');await v.eval('openSavedTable(data.savedTables[0].id)');
  assert(v.nodes.view.text.includes(unconfirmed));assert(!v.nodes.view.text.includes('守ると表が作れないため'));

@@ -1,6 +1,6 @@
 """残業合計を増やさない公平化、必要な差の証明、時間切れと再開を検証する。"""
 import unittest
-import time
+from threading import Event
 from unittest.mock import patch
 from ortools.sat.python import cp_model
 from solver.engine import solve
@@ -124,17 +124,21 @@ class OvertimeFairnessTests(unittest.TestCase):
         raw, before = overtime_fixture()
         real = cp_model.CpSolver.solve
 
+        stopped = Event()
+
         def unknown_after_stall(solver, model, *args, **kwargs):
             status = real(solver, model, *args, **kwargs)
             if not args:
                 # ヒント補完の最適性を、探索の最少証明に流用しないことも確認。
                 return status
             # 解探索の再開に失敗し、停滞監視が終了させた状態を再現する。
-            time.sleep(.12)
+            self.assertTrue(stopped.wait(3), '停滞監視の停止通知が届きません')
+            stopped.clear()
             return cp_model.UNKNOWN
 
         with patch('solver.quality_search.IDLE_SECONDS',
                    dict.fromkeys(('conditions', 'overtime', 'overtime_fairness', 'placement'), 0)), \
+                patch.object(cp_model.CpSolver, 'stop_search', side_effect=stopped.set), \
                 patch.object(cp_model.CpSolver, 'solve', unknown_after_stall):
             first = solve(raw, seconds=5, quality_first=True, initial_assignments=before,
                           allow_staffing_shortfall=True, allow_rule_exceptions=True)

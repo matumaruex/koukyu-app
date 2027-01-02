@@ -202,7 +202,7 @@ def _explain(model, dropped, night_missing, violations, violation_cap, seconds, 
     return result
 
 
-def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None, _minimum_four=(), _new_creation=False, _pause_after_conditions=None):
+def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_seconds=None, after_first=None, allow_staffing_shortfall=False, allow_night_shortfall=False, quality_first=False, allow_rule_exceptions=False, resume=None, relax_wishes=False, _holiday_plan=None, _holiday_actual_off=None, _deadline=None, improvement_pass=False, _workers=None, _repair_reference=None, _repair_policy=None, _minimum_four=(), _new_creation=False, _pause_after_conditions=None, _diagnostic=None):
     """seconds は上限。min_seconds と after_first を両方指定すると、表が早く見つかった場合に上限より前に止める。
     allow_rule_exceptions：連勤上限・連勤＋1・日勤の種類（許可した人のみ）を、守ると表が作れないときだけ最小限破る中間ルールにする。
     resume：quality_first の続きの計算（段階と、最後に良くなってからの経過秒）。
@@ -247,8 +247,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
     overtime_policy = OVERTIME_DISTRIBUTION_POLICY if p['overtimeDistribution'] else None
     if p['overtimeSpacing']:
         overtime_policy = (overtime_policy or 'spacing') + '+gaps-2'
+    redistribute = p['overtimeGapTiers'] and 'plannedOvertime' not in p and preference_active(p)
     if p['overtimeGapTiers']:
-        overtime_policy = (overtime_policy or 'spacing') + '+tiers-1'
+        overtime_policy = (overtime_policy or 'spacing') + ('+tiers-2' if redistribute else '+tiers-1')
     if p.get('periodBalance'):
         overtime_policy = (overtime_policy or 'spacing') + '+periods-2'
     reference = p.get('periodPreferenceReference') if p.get('periodBalance') else None
@@ -654,12 +655,14 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
                     lambda expr, key, detail: required(expr, sid + '_ot_' + key, label + 'の' + detail))
         if p['overtimeGapTiers'] and st['canOvertime'] and st['type'] != 'part':
             target = p.get('plannedOvertime', {}).get(sid, st.get('overtimeExact'))
-            if type(target) is not int or not 0 <= target <= 6:
+            if target is None and not redistribute and _diagnostic is None:
                 return {'status': 'INVALID_INPUT', 'errors': ['残業配分を決めてから配置してください。']}
-            if _repair_reference is None:
-                model.add(ot == target)
-            elif st.get('overtimeExact') is None:
-                required(ot == target, sid + '_repair_ot_count', label + f'の残業を月{target}回に保つ')
+            # 確定数は上で制約済み。仮配分がある場合だけ、その回数も固定する。
+            if 'plannedOvertime' in p:
+                if _repair_reference is None:
+                    model.add(ot == target)
+                elif st.get('overtimeExact') is None:
+                    required(ot == target, sid + '_repair_ot_count', label + f'の残業を月{target}回に保つ')
             flags = [x[sid, d, 'overtime'] for d in range(n)]
             quality.extend(overtime_spacing.gap_terms(model, p['history'][sid], flags, target,
                            lambda expr, key, detail: required(expr, sid + '_ot_' + key, label + 'の' + detail)))
@@ -857,6 +860,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
         required(sum(night_excess) <= allowance, 'night_remainder', '夜勤の端数は優先する人へ')
     if _repair_reference is not None:
         # 通常の配置評価・仕上げを通さず、変更数の評価と独立検査で返す。
+        if _diagnostic is not None:
+            # 診断は調整と同じ必須条件を使い、対象の例外を減らせるかだけを試す。
+            return _diagnostic(model, x, surpluses, cycle_excess, preference_misses, night_totals, overtime_scaled)
         from .adjustment import finish_model
         return finish_model(model, p, x, raw, _repair_reference, requested_seconds, seed, _deadline, limits, assumptions, changed_boundary)
     if relax_wishes:
@@ -1613,7 +1619,9 @@ def solve(raw, seconds=15, seed=1, optimize=True, initial_assignments=None, min_
             preferenceApplied=True,
             preferenceByStaff={st['id']: st['overtimePreference'] for st in p['staff'] if st['id'] in ot_counts},
             idealBalance=allocation['overtimeIdealBalance'])
-    if p['overtimeGapTiers']:
+    if redistribute:
+        allocation['fixedOvertimeDistribution'] = False
+    elif p['overtimeGapTiers']:
         # 配置探索は職員別の回数を固定している。探索段階の証明を別配分に広げない。
         allocation['fixedOvertimeDistribution'] = True
         lower = fixed_total_lower_bound(p, ot_scales, sum(ot_counts.values()))

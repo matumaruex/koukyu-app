@@ -96,6 +96,10 @@ class NightDistributionTests(unittest.TestCase):
     def test_overtime_total_and_fairness_keep_their_priority(self):
         raw, before = overtime_fixture()
         raw['nightDistribution'] = True
+        # 元の6・4・3回から4・4・5回への再配分に必要な日だけを可変にする。
+        for sid in ('s0', 's1', 's2'):
+            for day in ('1', '3', '5', '7', '13', '15', '17', '21', '23', '25'):
+                raw['locked'][sid][day] = before[sid][day]
         r = solve(raw, seconds=5, initial_assignments=before)
         self.assertEqual(validate(raw, r['assignments']), [])
         self.assertEqual(r['allocation']['overtimeTotal'], 13)

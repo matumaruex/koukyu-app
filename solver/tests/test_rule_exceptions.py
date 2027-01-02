@@ -1,12 +1,12 @@
 """中間ルール（連勤上限・連勤＋1・日勤の種類）、作れないときの理由、段階の止め方と続きの計算を確認する。"""
 import unittest
-import time
+from threading import Event
 from unittest.mock import patch
 from ortools.sat.python import cp_model
 from solver.service import dispatch
 from solver.validator import validate
 from solver.tests.test_night_fairness import six_staff
-from solver.sample_roster import fixture
+from solver.tests.rest_fixtures import day_worker
 from solver.tests.test_overtime_fairness import overtime_fixture
 
 SCREEN = {'qualityFirst': True, 'allowStaffingShortfall': True, 'allowRuleExceptions': True, 'seconds': 10}
@@ -14,7 +14,7 @@ SCREEN = {'qualityFirst': True, 'allowStaffingShortfall': True, 'allowRuleExcept
 
 class RuleExceptionTests(unittest.TestCase):
     def test_consecutive_limit_is_broken_only_as_much_as_wishes_require(self):
-        raw = six_staff()
+        raw = day_worker()
         raw['shiftRequests'] = {'s0': {str(d): 'early' for d in (3, 4, 5, 6)}}
         strict = dispatch(dict(SCREEN, input=raw, allowRuleExceptions=False))
         self.assertEqual(strict['status'], 'INFEASIBLE')
@@ -26,7 +26,7 @@ class RuleExceptionTests(unittest.TestCase):
         self.assertEqual([e['code'] for e in validate(raw, r['assignments'])], ['consecutive'])
 
     def test_plus_one_allowance_is_used_before_counting_an_exception(self):
-        raw = six_staff()
+        raw = day_worker()
         raw['staff'][0]['allowConsecutivePlus1'] = True
         raw['shiftRequests'] = {'s0': {str(d): 'early' for d in (3, 4, 5, 6, 12, 13, 14, 15)}}
         r = dispatch(dict(SCREEN, input=raw))
@@ -37,7 +37,7 @@ class RuleExceptionTests(unittest.TestCase):
         for first_shift in ('off', 'early'):
             for new_run in (False, True):
                 with self.subTest(first_shift=first_shift, new_run=new_run):
-                    raw = six_staff()
+                    raw = day_worker()
                     raw['maxConsecutiveOff'] = 3
                     raw['staff'][0]['allowConsecutivePlus1'] = True
                     raw['history']['s0'] = ['off'] + ['early'] * 4
@@ -46,7 +46,7 @@ class RuleExceptionTests(unittest.TestCase):
                     if new_run:
                         locked.update({str(d): 'early' for d in range(3, 7)})
                         locked['7'] = 'off'
-                    raw['locked'] = {'s0': locked}
+                    raw['locked']['s0'] = locked
                     result = dispatch(dict(SCREEN, input=raw))
                     self.assertIn('assignments', result, result)
                     expected = [('consecutive', 1)] if first_shift == 'early' else []
@@ -132,15 +132,19 @@ class StageProgressTests(unittest.TestCase):
     def test_stalled_stage_moves_on_and_reaches_placement(self):
         raw, initial = overtime_fixture()
         real_solve = cp_model.CpSolver.solve
+        stopped = Event()
+
         def stop_after_checked_candidate(solver, model, *args, **kwargs):
             status = real_solve(solver, model, *args, **kwargs)
             if args and status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 # 実際の成立候補を使い、証明前に停滞監視が止めた場合を再現する。
                 # ヒント補完の最適性は、この段階の証明には流用しない。
-                time.sleep(.8)
+                self.assertTrue(stopped.wait(3), '停滞監視の停止通知が届きません')
+                stopped.clear()
                 return cp_model.FEASIBLE
             return status
-        with patch.dict('solver.quality_search.IDLE_SECONDS', dict.fromkeys(('conditions', 'overtime', 'overtime_fairness', 'placement'), .5)), \
+        with patch.dict('solver.quality_search.IDLE_SECONDS', dict.fromkeys(('conditions', 'overtime', 'overtime_fairness', 'placement'), 0)), \
+                patch.object(cp_model.CpSolver, 'stop_search', side_effect=stopped.set), \
                 patch.object(cp_model.CpSolver, 'solve', stop_after_checked_candidate):
             r = dispatch(dict(SCREEN, input=raw, initialAssignments=initial, seconds=30))
         stages = r['search']['stages']
@@ -160,8 +164,9 @@ class StageProgressTests(unittest.TestCase):
         self.assertEqual([e for e in validate(raw, r['assignments']) if e['code'] not in ('coverage', 'sunday_limit')], [])
 
     def test_resume_continues_from_the_given_stage_without_worsening(self):
-        raw = six_staff()
-        raw['requiredStaff'] = [3, 3, 3]
+        # 配置の再開が目的。1日の必要人数だけを達成不能にして不足を残す。
+        raw, _ = overtime_fixture()
+        raw['dailyRequiredStaff']['1'] = [7, 7, 7]
         first = dispatch(dict(SCREEN, input=raw, seconds=3))
         self.assertIn('assignments', first)
         second = dispatch(dict(SCREEN, input=raw, seconds=3, initialAssignments=first['assignments'],
@@ -175,15 +180,27 @@ class StageProgressTests(unittest.TestCase):
         self.assertEqual(dispatch({'input': raw, 'resume': {'stage': 'overtime'}})['status'], 'INVALID_INPUT')
 
     def test_timeout_inside_a_stage_returns_where_to_resume(self):
-        raw = fixture(3)
-        r = dispatch(dict(SCREEN, input=raw, seconds=2))
+        # 端末の速度に依存せず、条件を確認した後の残業段階で未証明の状態を作る。
+        raw, before = overtime_fixture()
+        solve = cp_model.CpSolver.solve
+        phases = []
+
+        def interrupt(solver, model, *args, **kwargs):
+            status = solve(solver, model, *args, **kwargs)
+            if args:
+                phases.append(status)
+                if len(phases) == 2:
+                    self.assertIn(status, (cp_model.OPTIMAL, cp_model.FEASIBLE))
+                    return cp_model.FEASIBLE
+            return status
+
+        with patch.object(cp_model.CpSolver, 'solve', interrupt):
+            r = dispatch(dict(SCREEN, input=raw, initialAssignments=before))
         self.assertFalse(r['search']['done'])
         self.assertTrue(r['search']['continueRecommended'])
-        # 2秒でも条件段階を証明できる場合がある。速度に関係なく、
-        # 未証明の現在段階と、完了した段階の証明を正しく持ち越すことを確認する。
         resume = r['search']['resume']
         order = ['conditions', 'overtime', 'overtime_fairness', 'placement']
-        self.assertIn(resume['stage'], order)
+        self.assertEqual(resume['stage'], 'overtime')
         self.assertFalse(resume['proven'].get(resume['stage'], False))
         for stage in order[:order.index(resume['stage'])]:
             self.assertTrue(resume['proven'][stage])

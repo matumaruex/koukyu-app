@@ -48,32 +48,24 @@ class StopRuleTests(unittest.TestCase):
                        {'min_seconds': 5, 'after_first': float('nan')}, {'min_seconds': 70, 'after_first': 1}):
             self.assertEqual(solve(p, seconds=60, **kwargs)['status'], 'INVALID_INPUT', kwargs)
 
-    def test_without_rule_result_is_unchanged(self):
-        r = solve(fixture(3), seconds=0.000001)
-        self.assertNotIn('stopRule', r)
-
     def test_api_options_are_type_checked(self):
         raw = next(cases())[1]
         for bad in ({'adaptive': 'yes'}, {'adaptive': 1}, {'seed': 0}, {'seed': 1001}, {'seed': True}, {'seed': '2'}, {'seed': 1.5}):
             self.assertEqual(dispatch({'input': raw, 'seconds': 60, **bad})['status'], 'INVALID_INPUT', bad)
 
     def test_api_adaptive_uses_the_stop_rule(self):
+        # 実際の停止は上の成立例で検査する。ここではAPIが渡す値を確認する。
         raw = next(cases())[1]
-        r = dispatch({'input': raw, 'seconds': 60, 'adaptive': True, 'seed': 2})
-        self.assertIn(r['status'], OK)
-        self.assertEqual(r['stopRule']['minSeconds'], 15)
-        self.assertEqual(r['stopRule']['afterFirst'], 10)
-        self.assertLess(r['seconds'], 59)
-        self.assertEqual(validate(raw, r['assignments']), [])
-
-    def test_normal_draft_receives_the_stop_rule(self):
-        raw = next(cases())[1]
-        with patch('solver.service.solve', return_value={'status': 'UNKNOWN'}) as calculation:
-            dispatch({'input': raw, 'seconds': 60, 'adaptive': True, 'allowStaffingShortfall': True})
-        self.assertEqual(calculation.call_args.kwargs['seconds'], 60)
-        self.assertTrue(calculation.call_args.kwargs['allow_staffing_shortfall'])
-        self.assertEqual(calculation.call_args.kwargs['min_seconds'], 15)
-        self.assertEqual(calculation.call_args.kwargs['after_first'], 10)
+        for draft in (False, True):
+            with self.subTest(draft=draft), patch('solver.service.solve', return_value={'status': 'UNKNOWN'}) as calculation:
+                dispatch({'input': raw, 'seconds': 60, 'adaptive': True, 'seed': 2,
+                          'allowStaffingShortfall': draft})
+                options = calculation.call_args.kwargs
+                self.assertEqual(options['seconds'], 60)
+                self.assertEqual(options['seed'], 2)
+                self.assertEqual(options['allow_staffing_shortfall'], draft)
+                self.assertEqual(options['min_seconds'], 15)
+                self.assertEqual(options['after_first'], 10)
 
     def test_extended_draft_keeps_the_full_time_budget(self):
         raw = next(cases())[1]

@@ -9,7 +9,7 @@ from solver.tests.test_night_rest import roomy_fixture
 
 
 def requested_fixture():
-    p = roomy_fixture()
+    p = roomy_fixture(6)
     p['requiredStaff'] = [0, 0, 0]
     p['shiftRequests'] = {'s0': {'1': 'early', '2': 'late', '3': 'overtime',
                                '6': 'night', '28': 'night'}, 's1': {'27': 'night'}}
@@ -129,7 +129,7 @@ class ShiftRequestTests(unittest.TestCase):
                 self.assertEqual(dispatch({'input': p})['status'], 'INVALID_INPUT')
 
     def test_old_inputs_and_empty_requests_keep_same_behavior(self):
-        p = roomy_fixture()
+        p = roomy_fixture(6)
         p['requiredStaff'] = [0, 0, 0]
         self.assertEqual(normalize(p)['shiftRequests'], {})
         p['shiftRequests'] = {}
