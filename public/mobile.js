@@ -4812,8 +4812,6 @@ function savedInputChanges(record) {
     ['shiftRequests', '希望勤務', shifts],
     ['excludedShifts', '除外希望', shifts],
     ['locked', '固定勤務', shifts],
-    ['adjustments', '調整指定', shifts],
-    ['adjustmentDraft', '調整案', shifts],
     ['requestReviewed', '希望の確認', v => (v ? '済' : '未')]
   ]) {
     for (const id of new Set([...Object.keys(current[key] || {}), ...Object.keys(saved[key] || {})])) {
@@ -4849,6 +4847,9 @@ function savedApplyDialog(record) {
   d.append(
     el('p', record.period + '「' + record.name + '」の勤務を作業表に反映します。保存した控えは変わりません。')
   );
+  const current = data.schedules[record.period];
+  if (current?.adjustments || current?.adjustmentDraft || record.schedule.adjustments)
+    d.append(el('p', '調整指定と調整案は引き継ぎません。', 'muted'));
   if (workPeriods(data).includes(record.period))
     d.append(
       el(
@@ -4981,6 +4982,9 @@ async function openSavedTable(id, { restoreInput = false, restoreSettings = fals
       ? new Set(period.excludedStaff || [])
       : new Set(data.staff.filter(st => st.excludedByDefault).map(st => st.id));
     const s = restoreInput ? clone(record.schedule) : clone(period || { requests: {} });
+    // 指定は元の作業表にだけ適用する。保存した勤務と固定はそのまま反映する。
+    delete s.adjustments;
+    delete s.adjustmentDraft;
     const savedExcluded = new Set(record.schedule.excludedStaff || []);
     if (!restoreInput) {
       RosterStorage.clearResult(s);
@@ -5009,6 +5013,8 @@ async function openSavedTable(id, { restoreInput = false, restoreSettings = fals
       savedStaff.some(st => !currentIds.has(st.id) || nightGapEligible(st) !== currentNightIds.has(st.id))
     ) {
       s.workSnapshot = clone(record);
+      delete s.workSnapshot.schedule.adjustments;
+      delete s.workSnapshot.schedule.adjustmentDraft;
       s.workSignature = savedSignature || withSavedTable(record, () => inputData().signature);
     } else {
       // 署名のない旧保存表のコピーには、夜勤の窓評価までを含む署名を付ける。
