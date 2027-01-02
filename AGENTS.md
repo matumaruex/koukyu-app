@@ -5,8 +5,9 @@
 ## 作業開始
 
 1. 対象ブランチと最新の `main`、既存の未コミット変更を照合する。ユーザーの作業を上書きしない。最新の状態を取得できない場合は、その制約を明示する。
-2. 依頼の範囲と反映先を把握し、下の表から該当する仕様・実装・テストを読む。関係のない資料を一括で読む必要はない。
+2. 依頼の範囲と反映先を把握し、下の表から該当する仕様・実装・テストを選ぶ。大きなファイルは関数名・設定名・画面文言で検索し、該当箇所の前後から読む。長い検索結果は一致部分の周辺に絞る（例 `rg -n -o ".{0,50}overtimeGapTiers.{0,60}" solver/engine.py`）。
 3. 現行仕様と実装を照合し、変更による影響を調べてから着手する。
+   呼び出し元・関連条件・保存互換など、判断に必要な範囲まで読み広げる。確認済みの箇所は変更や疑問点があるときに再読する。
 
 - 起動方法・リポジトリの案内：[ルートREADME](README.md)
 - 通常作成の勤務条件・優先順位・保存互換・検証コマンド：[現行仕様](solver/README.md)
@@ -25,6 +26,18 @@
 
 表は入口であり、変更範囲を限定するものではない。現行仕様にある個別の勤務条件・関連テストも参照する。
 
+
+### 大きなファイルの検索目印
+
+| 目的 | `public/mobile.js` の関数 | `solver/engine.py` の `solve` 内の目印、または関連ファイル |
+| --- | --- | --- |
+| 職員・希望・必要人数 | `editStaff` · `editRequests` · `editStaffing` | `solver/input_data.py` の `normalize` · `solver/engine.py` の `surpluses` |
+| 入力・署名・検査 | `baseInputData` · `workInputSignature` · `metadata` | `validator.py` の `validate` |
+| 残業回数・再配分 | `overtimeFairnessSummary` · `allocationSummary` | `redistribute` · `ot_profile` · `fixedOvertimeDistribution` |
+| 夜勤回数・間隔 | `baseInputData` · `allocationSummary` | `night_distribution` · `nightGapSpacing` |
+| 新規作成・さらに改善 | `generate` | `priority_of` · `quality_search` · `background_normal.py` の `compare` |
+| 表示・例外の調査 | `monthTable` · `openLandscapeTable` · `exceptionPanel` | `public/exception-analysis.js` の `run` · `exception_analysis.py` の `inspect_issue` |
+| 作業表・保存表・復元 | `persistWork` · `restoreWork` · `openSavedTable` · `checkBackup` | `public/roster-storage.js` |
 ## 判断基準と作業方針
 
 - ユーザーの明示的な依頼と承認済みの仕様変更を優先し、依頼されていない機能・勤務条件・画面を勝手に変更しない。
