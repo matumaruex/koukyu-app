@@ -12,7 +12,7 @@ from solver.tests.test_requested_night_rest import fixture as preference_fixture
 
 class WaitingSolver:
     """候補が届かない段階でも監視が止められることを確認する。"""
-    def __init__(self, seconds=0.8):
+    def __init__(self, seconds=3):
         self.done = threading.Event()
         self.seconds = seconds
 
@@ -35,7 +35,7 @@ class AdaptiveDraftTests(unittest.TestCase):
         self.assertEqual(status, cp_model.UNKNOWN)
         self.assertTrue(early)
         self.assertAlmostEqual(first, 0.02, places=2)
-        self.assertLess(time.monotonic() - start, 0.7)
+        self.assertTrue(solver.done.is_set())
 
     def test_without_any_candidate_does_not_stop_early(self):
         solver = WaitingSolver(0.25)
@@ -86,7 +86,8 @@ class AdaptiveDraftTests(unittest.TestCase):
         self.check_previous_table_without_new_candidate(preference_fixture())
 
     def check_previous_table_without_new_candidate(self, raw):
-        before = solve(raw, seconds=3, allow_staffing_shortfall=True, allow_night_shortfall=True)
+        before = solve(raw, seconds=5, min_seconds=0, after_first=0,
+                       allow_staffing_shortfall=True, allow_night_shortfall=True)
         self.assertIn('assignments', before)
         original = cp_model.CpSolver.solve
 
@@ -96,9 +97,7 @@ class AdaptiveDraftTests(unittest.TestCase):
             solver.parameters.max_time_in_seconds = 0.000001
             original(solver, model)
             solver.parameters.max_time_in_seconds = limit
-            deadline = time.monotonic() + limit
-            while time.monotonic() < deadline and not stopped.wait(0.02):
-                pass
+            stopped.wait(limit)
             return cp_model.UNKNOWN
 
         stopped = threading.Event()

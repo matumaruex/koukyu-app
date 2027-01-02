@@ -9,7 +9,7 @@ from solver.tests.test_night_rest import roomy_fixture
 class ShortfallDraftTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.raw = roomy_fixture()
+        cls.raw = roomy_fixture(6)
         cls.raw.update(requiredStaff=[0, 0, 0], maxReducedSundays=0, dailyRequiredStaff={'5':[0,40,0]})
         cls.raw['requests'] = {'s0':[2,3]}
         cls.raw['locked'] = {'s1':{'4':'night'}}
@@ -54,7 +54,7 @@ class ShortfallDraftTests(unittest.TestCase):
         self.assertNotIn('assignments', result)
 
     def test_zero_shortfall_is_a_valid_table(self):
-        p = roomy_fixture()
+        p = roomy_fixture(6)
         p['requiredStaff'] = [0,0,0]
         r = solve(p, seconds=5, allow_staffing_shortfall=True)
         self.assertIn(r['status'], ('OPTIMAL','FEASIBLE'))

@@ -37,7 +37,7 @@ const visible=e=>e.className==='print-only'?'':e.textContent+e.children.map(c=>t
  const before=h.get('data'),signature=h.get('inputData().signature');heading.all('button')[0].click();assert(h.nodes.dialog.open);
  const viewer=h.nodes['dialog-body'];assert(!viewer.all('button').some(b=>b.text==='横画面で見る'));assert(!viewer.text.includes('表のマスを押すと'));
  assert(viewer.all('td').some(td=>td.attributes.role==='button'&&td.onclick));
- const viewed=viewer.all('div').find(e=>cls(e,'month-wrap'));assert(!part(viewed,'month-notices'));assert(part(viewed,'scroll'));const notice=viewer.all('section').find(e=>cls(e,'landscape-notice-panel'));assert(notice&&notice.hidden);assert(notice.text.includes('夜勤後にできなかった希望休'));assert(viewer.children[0].all('button').some(b=>b.text==='不足' && notice.text.includes('注意3件')));
+ const viewed=viewer.all('div').find(e=>cls(e,'month-wrap'));assert(!part(viewed,'month-notices'));assert(part(viewed,'scroll'));const notice=viewer.all('section').find(e=>cls(e,'landscape-notice-panel'));assert(notice&&notice.hidden);assert(notice.text.includes('夜勤後にできなかった希望休'));assert(viewer.children[0].all('button').some(b=>b.text==='不足' && notice.text.includes('注意4件') && notice.text.includes('人数超過の例外')));
  await h.click('閉じる');assert.deepEqual(h.get('data'),before);assert.equal(h.get('inputData().signature'),signature);assert.equal(h.calls.length,0);
 
  // 保存した表は、表のそばのボタンから保存時の職員・期間で開く。

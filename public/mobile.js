@@ -527,7 +527,12 @@ function manualEntries(){
 function manualNotice(entries){
  const box=resultReport('手直しの例外 '+entries.length+'件','warning','例外');
  const list=el('ul');
- for(const {st,day,shift} of entries)list.append(el('li',st.name+' '+dateLabel(day)+'：'+LONG[shift]));
+ const ctx=ExceptionAnalysis.context();
+ for(const {st,day,shift} of entries){
+  const li=el('li',st.name+' '+dateLabel(day)+'：'+LONG[shift]);
+  li.append(ExceptionAnalysis.controls(ctx,{code:'manual',staff:ctx.ids.get(st.id),day}));
+  list.append(li);
+ }
  box.append(list,el('p','この表だけの例外です。再作成や自動調整には引き継ぎません。','small'));
  return box;
 }
@@ -750,44 +755,29 @@ return errorsText([e],map);}
 function exceptionsProven(meta){if(oldRemainderProof(meta))return false;const kinds=[[meta.exceptionCount,meta.exceptionsProvenMinimum],[meta.restExceptionCount,meta.restExceptionsProvenMinimum],[meta.nightRemainderExceptions,meta.nightRemainder?.proven],[meta.restBalanceExceptions,meta.restBalance?.proven],[meta.isolatedWorkExceptions??meta.isolatedWork?.count,meta.isolatedWork?.proven],[meta.restStreakExceptions??meta.restStreak?.count,meta.restStreak?.proven]].filter(([n])=>n>0);return kinds.length?kinds.every(([,proven])=>!!proven):!!meta.exceptionsProvenMinimum;}
 function reportIssueKey(issue){return JSON.stringify(issue,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value);}
 function visibleRuleExceptions(meta){const oldRest=state.archiveView&&meta?.optimizationPolicy!==OPTIMIZATION_POLICY&&!(typeof meta?.signature==='string'&&['rules-3.50:','rules-3.56:','rules-3.58:','rules-3.59:','rules-3.61:','rules-3.65:','rules-3.72:','rules-3.73:','rules-3.94:','rules-3.95:','rules-3.96:','rules-3.99:','rules-3.100:','rules-3.101:','rules-3.102:','rules-3.103:','rules-3.104:','rules-3.105:','rules-3.118:','rules-3.119:','rules-3.123:'].some(prefix=>meta.signature.startsWith(prefix)));return (meta?.ruleExceptions||[]).filter(e=>!(oldRest&&e.code==='rest_balance'));}
-function exceptionItem(e,map){
- const item=el('li',exceptionText(e,map)),s=schedule();
- const staffIds=e.code==='rest_balance'?Object.keys(e.counts||{}).filter(id=>[e.low,e.high].includes(e.counts[id])):[e.staff];
- const monthly=['consecutive_plus_one','rest_balance','night_remainder'].includes(e.code);
- let start=monthly?1:(e.start??e.day),end=monthly?days():(e.end??e.day);
- if(e.code==='consecutive')start=e.day-e.actual+1;
- if(e.code==='isolated_work'){const work=e.workDay??e.day;start=work-1;end=work+1;}
- const notes=[];
- let forced=false;
- for(const remote of staffIds){
-  const id=map[remote];
-  if(!id)continue;
-  const row=s.assignments?.[id]||{},labels=[];
-  let matchedDays=0;
-  for(let day=Math.max(1,start);day<=Math.min(end,days());day++){
-   const shift=s.shiftRequests?.[id]?.[day],off=s.requests?.[id]?.includes(day);
-   const excluded=exclusionsAt(id,day);
-   if(!shift&&!off&&!excluded.length)continue;
-   const wishes=[];
-   if(off)wishes.push(paidLeaveAt(id,day)?'有給':'希望休');
-   if(excluded.length)wishes.push('除外希望「'+exclusionText(excluded)+'」');
-   if(shift)wishes.push('希望勤務「'+(LONG[shift]||shift)+'」');
-   labels.push(dateLabel(day)+' '+wishes.join('・'));
-   if((off&&row[day]==='off')||(shift&&shift===row[day]))matchedDays++;
-  }
-  if(labels.length){
-   const prefix=staffIds.length>1?(data.staff.find(st=>st.id===id)?.name||'職員')+'：':'';
-   notes.push(prefix+labels.join('、'));
-   forced=!monthly&&matchedDays===end-start+1&&['day_shift_eligibility','consecutive','no_consecutive_rest','isolated_work'].includes(e.code);
-  }
- }
- if(notes.length){
-  item.append(el('p',(monthly?'対象職員の今期の希望（参考）：':'該当期間の希望：')+notes.join(' ／ '),'small'));
-  item.append(el('p',forced?'希望どおりの勤務で、この例外が確定します。':'希望を変更すればこの例外を避けられるかは未確認です。','small'));
- }else item.append(el('p','該当する希望入力は見つかりません。例外の原因は未確認です。','small'));
+function exceptionItem(e,map,ctx){
+ const item=el('li',exceptionText(e,map));
+ item.append(ExceptionAnalysis.controls(ctx,e));
  return item;
 }
-function exceptionPanel(meta,{landscape=false}={}){const list=visibleRuleExceptions(meta);if(!list.length)return null;const map=inputData().map,box=resultReport(`${landscape||list.some(e=>['isolated_work','rest_streak'].includes(e.code))?'勤務条件の例外':'連勤・連休・夜勤の端数・日勤の種類の例外'}：${list.length}件`,'warning','要確認');box.append(el('p',exceptionsProven(meta)?(meta.nightRemainder?'例外の件数は、連休なし → 連勤・日勤の種類 → 夜勤の端数 → 連休回数差 → 単独出勤 → 3連休超過の優先順で最少を確認済みです。':'守ると表が作れないため、最小限の件数で入れています（最少を確認済み）。'):list.some(e=>e.code==='rest_streak')&&!meta?.restStreak?.proven?'4連休以上があります。避けられないかは未確認です。':list.some(e=>e.code==='isolated_work')&&!meta?.isolatedWork?.proven?'1日だけの出勤があります。避けられないかは未確認です。':'この表には勤務条件の例外があります。避けられるかは未確認です。','small'));const ul=el('ul');for(const e of list.slice(0,landscape?list.length:8))ul.append(exceptionItem(e,map));box.append(ul);if(!landscape&&list.length>8){const more=el('details'),rest=el('ul');for(const e of list.slice(8))rest.append(exceptionItem(e,map));more.append(el('summary',`残り${list.length-8}件を表示`),rest);box.append(more);}return box;}
+function exceptionPanel(meta,{landscape=false}={}){
+ const list=visibleRuleExceptions(meta);
+ if(!list.length)return null;
+ const ctx=ExceptionAnalysis.context();
+ const title=landscape||list.some(e=>['isolated_work','rest_streak'].includes(e.code))?'勤務条件の例外':'連勤・連休・夜勤の端数・日勤の種類の例外';
+ const box=resultReport(`${title}：${list.length}件`,'warning','要確認');
+ box.append(el('p',exceptionsProven(meta)?'この表の優先順で、例外の件数は最少を確認済みです。':'例外の最少件数は未確認です。','small'));
+ const ul=el('ul');
+ for(const e of list.slice(0,landscape?list.length:8))ul.append(exceptionItem(e,ctx.map,ctx));
+ box.append(ul);
+ if(!landscape&&list.length>8){
+  const more=el('details'),rest=el('ul');
+  for(const e of list.slice(8))rest.append(exceptionItem(e,ctx.map,ctx));
+  more.append(el('summary',`残り${list.length-8}件を表示`),rest);
+  box.append(more);
+ }
+ return box;
+}
 // 人数不足が最少か、理論上あとどれだけ減る可能性があるか。
 function shortfallRoom(meta){if(oldRemainderProof(meta))return '現在の優先順での人数不足の最少は未確認です。';const total=meta.staffingShortfallTotal,bound=meta.shortfallLowerBound;if(meta.shortfallProvenMinimum||(Number.isInteger(bound)&&bound>=total))return 'この計算の条件の範囲で、不足の合計が最少であることを確認しました。';if(Number.isInteger(bound)&&Number.isInteger(total))return `理論上、あと最大${total-bound}か所減る可能性があります（${bound}か所未満にはできません）。`;return 'この不足が避けられないかは、まだ確認できていません。';}
 // 計算中の途中経過：最初の結果からの変化と、いま調整している段階。
@@ -1026,14 +1016,20 @@ function retryReport(meta){
 function shortfallPanel(meta,{action=false}={}){
  const box=resultReport('人数不足が残る下書きです','error','不足あり');box.className+=' problem';box.setAttribute('role','alert');
  const payload=inputData();
- if(meta.optimizationPolicy&&temporaryOvertime(payload.p))box.append(el('p',meta.overtimeRetry?.attempts?'残業の仮回数を入れ替えても、不足のない案は確認できませんでした。':'不足の最少判定は、今回の残業の仮配分に限ります。'));
+ if(meta.optimizationPolicy&&meta.allocation?.fixedOvertimeDistribution!==false&&temporaryOvertime(payload.p))box.append(el('p',meta.overtimeRetry?.attempts?'残業の仮回数を入れ替えても、不足のない案は確認できませんでした。':'不足の最少判定は、今回の残業の仮配分に限ります。'));
  box.append(el('p',shortfallRoom(meta)));
  if(!meta.boundaryComplete)box.append(el('p','前期の勤務も未確認です。'));
  if(action&&!state.archiveView&&!workChanged()&&!meta.nightShortfallTotal){
   const issues=certainIssues(payload);
   if(issues.shortages.length)issueSummary(box,{conflicts:[],shortages:issues.shortages});
  }
-const errors=meta.unmetConditions||meta.validationErrors||[],coverage=errors.filter(e=>['coverage','night_coverage'].includes(e.code)),reported=new Set(visibleRuleExceptions(meta).map(reportIssueKey)),items=errors.filter(e=>!reported.has(reportIssueKey(e)));box.append(el('p',`人数が不足する時間帯：${coverage.length}か所`));const list=el('ul'),map=inputData().map;for(const e of items.slice(0,8))list.append(el('li',errorsText([e],map)));box.append(list);if(items.length>8){const all=el('details'),rest=el('ul');all.append(el('summary',`残り${items.length-8}件も見る`));for(const e of items.slice(8))rest.append(el('li',errorsText([e],map)));all.append(rest);box.append(all);}return box;}
+const errors=meta.unmetConditions||meta.validationErrors||[],coverage=errors.filter(e=>['coverage','night_coverage'].includes(e.code)),reported=new Set(visibleRuleExceptions(meta).map(reportIssueKey)),items=errors.filter(e=>!reported.has(reportIssueKey(e)));box.append(el('p',`人数が不足する時間帯：${coverage.length}か所`));const list=el('ul'),ctx=ExceptionAnalysis.context();
+const entry=e=>{
+ const li=el('li',errorsText([e],ctx.map));
+ if(['coverage','night_coverage'].includes(e.code))li.append(ExceptionAnalysis.controls(ctx,e));
+ return li;
+};
+for(const e of items.slice(0,8))list.append(entry(e));box.append(list);if(items.length>8){const all=el('details'),rest=el('ul');all.append(el('summary',`残り${items.length-8}件も見る`));for(const e of items.slice(8))rest.append(entry(e));all.append(rest);box.append(all);}return box;}
 // ブラウザに保存データを消さないよう頼む（対応していない端末では何もしない）。
 let persistAsked=false;function askPersist(){if(persistAsked)return;persistAsked=true;try{navigator.storage?.persist?.().catch(()=>{});}catch(e){}}
 function daysSinceExport(){const t=Date.parse(data.lastExport||'');return Number.isNaN(t)?null:Math.floor((Date.now()-t)/86400000);}
@@ -1141,6 +1137,7 @@ if(check||meta?.status==='INVALID'||(!meta&&hasTable())){const panel=tableCheckP
 if(meta?.status==='DRAFT')panels.push(shortfallPanel(meta,{action:check}));
 const boundary=historyVerificationPanel(meta);if(boundary)panels.push(boundary);
 const exceptions=exceptionPanel(meta);if(exceptions)panels.push(exceptions);
+const surplus=ExceptionAnalysis.surplusPanel();if(surplus)panels.push(surplus);
 const night=nightPreferencePanel();if(night.children.length)panels.push(night);
 const retry=retryReport(meta);if(retry)panels.push(retry);
 const gaps=overtimeGapNotice();if(gaps)panels.push(gaps);
@@ -1210,7 +1207,13 @@ if(Number.isInteger(meta.allocation?.periodSevereReference)){
  const a=meta.allocation;
  box.append(el('p',`比較元の未達は${reference}件です。区間の回数差が3回以上の職員は、比較元${a.periodSevereReference}人、今回${a.periodSevereStaff}人です。未達の増加は通常1件まで、偏りの大きい職員が2人以上減る場合だけ月全体で2件までです。`,'small'));
 }else if(Number.isInteger(reference))box.append(el('p',`月内の配置を整える際の比較元は未達${reference}件です。月内の偏りを減らすために増やせる未達は、比較元より月全体で1件までです。`,'small'));
-const map=inputData().map,list=el('ul');for(const e of pref.unmet){const st=data.staff.find(st=>st.id===map[e.staff]);list.append(el('li',`${st?.name||'職員'}：${dateLabel(e.day)}`));}box.append(list);
+const ctx=ExceptionAnalysis.context(),list=el('ul');
+for(const e of pref.unmet){
+ const st=data.staff.find(st=>st.id===ctx.map[e.staff]),li=el('li',`${st?.name||'職員'}：${dateLabel(e.day)}`);
+ li.append(ExceptionAnalysis.controls(ctx,{code:'nightRest',staff:e.staff,day:e.day}));
+ list.append(li);
+}
+box.append(list);
 box.append(el('p',pref.rule==='night-request-gap-1'&&!oldRemainderProof(meta)&&pref.minimumUnmetProven?(meta.status==='DRAFT'?'人数不足を最少にしたうえで、この件数が最少です。':'ほかの必須条件を守る範囲で、この件数が最少です。'):'現在見つかった表の結果です。追加で計算すると、夜勤後にできる希望休が増える可能性があります。','small'));return box;
 }
 // 表の実績から計算し、手直しや保存表でも作成時の集計を流用しない。
@@ -1225,7 +1228,7 @@ function monthlyAbRatios(){
    if(shift==='early')a++;
    if(shift==='late')b++;
   }
-  if(a+b){rows.push({name:st.name,a,b});totalA+=a;totalB+=b;}
+  if(a+b){rows.push({id:st.id,name:st.name,a,b});totalA+=a;totalB+=b;}
  }
  for(const r of rows){
   const expected=(r.a+r.b)*totalA/(totalA+totalB);
@@ -1258,7 +1261,12 @@ function abRatioNotice(ratios=monthlyAbRatios()){
  const box=resultReport('月間のA・B配分を確認してください','warning','配分に偏り');
  box.append(el('p',abRatioStatus(ratios)+abReference(percent)+'。A残はこの集計に含みません。'));
  const list=el('ul');
- for(const r of flagged)list.append(el('li',abRowText(r)+(r.oneSided?'　片側のみ':'')));
+ const ctx=ExceptionAnalysis.context();
+ for(const r of flagged){
+  const item=el('li',abRowText(r)+(r.oneSided?'　片側のみ':''));
+  item.append(ExceptionAnalysis.controls(ctx,{code:'ab',staff:ctx.ids.get(r.id)}));
+  list.append(item);
+ }
  box.append(list,el('p','日勤が2回以上で片側だけの人、または全体比率を回数に換算した目安の範囲を外れた人を表示しています。勤務条件を満たしていても、この配分が最善かは個別には検証していません。','small'));
  return box;
 }
@@ -1293,6 +1301,11 @@ function overtimeProfile(st,s=schedule()){const n=days(),off=AutoRosterUI.active
 function overtimeFairnessSummary(){
 const rows=activeStaff().filter(st=>st.type!=='part'&&st.canOvertime).map(st=>({st,count:Array.from({length:days()},(_,i)=>schedule().assignments[st.id]?.[i+1]).filter(k=>k==='overtime').length,profile:overtimeProfile(st)})),box=el('div',undefined,'result-fairness');
 if(!rows.length)return box;
+if(new Set(rows.map(r=>r.count)).size>1||rows.some(r=>r.st.overtimePreference)){
+ const line=el('div','残業の配分を調べる','small');
+ line.append(ExceptionAnalysis.controls(ExceptionAnalysis.context(),{code:'overtimeBalance'}));
+ box.append(line);
+}
 const minimumStaff=metadata()?.allocation?.overtimeGapMinimumStaff;
 if(Array.isArray(minimumStaff)&&minimumStaff.length){
  const map=inputData().map;
@@ -1388,7 +1401,7 @@ function monthlyPlacementCounts(){
  }
  return panel;
 }
-function allocationSummary(){const box=resultReport('回数と配分','info','集計'),s=schedule(),explanation=el('details',undefined,'result-explanation');explanation.append(el('summary','数字の意味・計算の説明'));let overtime=0,surplus=0;for(const st of activeStaff())for(let d=1;d<=days();d++)if(s.assignments[st.id]?.[d]==='overtime')overtime++;for(let d=1;d<=days();d++){const count=countsAt(d),need=needsAt(d);for(let j=0;j<3;j++)surplus+=Math.max(0,count[j]-need[j]);}const nightCounts=activeStaff().filter(st=>st.type!=='part'&&st.nightShiftType!=='none').map(st=>Object.values(s.assignments[st.id]||{}).filter(k=>k==='night').length);if(nightCounts.length)box.append(statLine('夜勤：',`${Math.min(...nightCounts)}〜${Math.max(...nightCounts)}回`,` ／ 差${Math.max(...nightCounts)-Math.min(...nightCounts)}回`));const remainderStaff=activeStaff().filter(st=>st.nightRemainderPriority&&st.type!=='part'&&st.nightShiftType!=='none');if(nightCounts.length&&remainderStaff.length&&s.creationMode!=='auto'&&!AutoRosterUI.active())box.append(el('p','夜勤の端数を優先：'+remainderStaff.map(st=>`${st.name} ${Object.values(s.assignments[st.id]||{}).filter(k=>k==='night').length}回`).join('、'),'small'));box.append(statLine('この表の残業：',`合計${overtime}回`,` ／ 人数超過：延べ${surplus}人分`));if(s.creationMode!=='auto'&&!AutoRosterUI.active())box.append(overtimeCycleSummary());box.append(overtimeFairnessSummary());explanation.append(el('p','人数超過は朝・昼・夕の必要人数を超えた人数の合計です。','small'),abRatioSummary());const m=metadata();if(m?.allocation?.fixedOvertimeDistribution)box.append(el('p','職員別の残業回数を先に決めています。配置・人数不足の最少判定は、その回数を維持した場合の結果です。','small'));if((s.workSignature||'').includes('"periodBalance":true'))box.append(monthlyPlacementCounts());if(Number.isInteger(m?.allocation?.periodSevereReference))explanation.append(el('p','追加改善での最少判定は、夜勤後にできない希望休の増加を許容範囲に収めた場合の結果です。','small'));if(Number.isInteger(m?.allocation?.periodBalancePenalty))explanation.append(el('p','夜勤と残業は職員ごとに、勤務期間を2分割・3分割したときの各区間の回数差が1回以内になるよう調整します。','small'));const gap=nightGapExcessMax();if(gap!==null)explanation.append(el('p',`夜勤のない日が目安を最も超えた日数：${gap}日`,'small'));if(m?.allocation?.overtimeSpacingProfile)explanation.append(el('p','残業は各人の回数を保ち、中1日の残業と7日間で3回目以降の残業を、負担の重い職員から順に減らします。','small'));if(Number.isInteger(m?.allocation?.overtimeCrowding))explanation.append(el('p','月2〜4回の残業は、最初から最後までが短期間に固まる人を優先して分散し、各回の間隔も広げます。','small'));else if(Number.isInteger(m?.allocation?.overtimeEmptyThirds))explanation.append(el('p','残業が月3回の人は、期間の序盤・中盤・終盤に1回ずつを目指し、同じ条件なら約10日おきに分散します。','small'));if(Number.isInteger(m?.allocation?.abDistributionPenalty))explanation.append(el('p',[OPTIMIZATION_POLICY,REMAINDER_POLICY,'quality-first-26'].includes(m.optimizationPolicy)?'同じ日のAとBを交換して、職員ごとの月間比率を全体に近づけます。その後、各人の月の回数を保ちながら10日間の集中を減らします。':'A・Bの仕上げでは、各人の月の回数を保ちながら連続する10日間への集中を減らします。','small'));if(m?.allocation?.staffingTargetFirst)explanation.append(el('p','朝・昼・夕の人数超過を先に減らし、同じ超過なら残業合計が少ない表を優先します。','small'));if(m?.allocation?.before&&Number.isInteger(m.allocation.overtimeReducedBy)){const delta=m.allocation.overtimeReducedBy;box.append(el('p',delta>0?`作り直す前より残業が${delta}回減りました。`:delta===0?'作り直す前と残業の合計回数は同じです。':'作り直す前より残業が増えました。','muted'));}if(['OPTIMAL','FEASIBLE','DRAFT'].includes(m?.status)&&normalProofApplies(m)&&m.allocation?.minimumOvertimeProven)box.append(el('p',`${m.historyVerification?.issues?.some(i=>i.reasons.some(r=>r!=='night_sequence'))?'前期の未入力部分を計算上のみ公休と仮定した範囲で、':historyNightWarnings().length?'入力された前期実績を前提に、':''}必須条件と公休を守り、${m.allocation.preservedCommonExtraDaysOff>0?'全員に配れている追加公休も維持し、':''}${(s.workSignature||'').includes('"overtimeGapTiers":true')?'職員別の残業回数を固定したうえで、':''}${Number.isInteger(m.allocation.periodPreferenceReference)?'夜勤後の希望休の許容件数':'夜勤後にできる希望休'}と夜勤回数の公平さ${m.allocation.staffingTargetFirst?"、必要人数の超過を減らすこと":""}を優先した範囲で、残業合計が最少であることを確認しました。`,'small'));else if(['OPTIMAL','FEASIBLE','DRAFT'].includes(m?.status)&&m.optimizationPolicy===AutoHolidayPolicy.POLICY&&m.allocation?.minimumOvertimeProven)box.append(el('p',AutoRosterUI.minimumOvertimeText(m),'small'));box.append(explanation);return box;}
+function allocationSummary(){const box=resultReport('回数と配分','info','集計'),s=schedule(),explanation=el('details',undefined,'result-explanation');explanation.append(el('summary','数字の意味・計算の説明'));let overtime=0,surplus=0;for(const st of activeStaff())for(let d=1;d<=days();d++)if(s.assignments[st.id]?.[d]==='overtime')overtime++;for(let d=1;d<=days();d++){const count=countsAt(d),need=needsAt(d);for(let j=0;j<3;j++)surplus+=Math.max(0,count[j]-need[j]);}const nightCounts=activeStaff().filter(st=>st.type!=='part'&&st.nightShiftType!=='none').map(st=>Object.values(s.assignments[st.id]||{}).filter(k=>k==='night').length);if(nightCounts.length)box.append(statLine('夜勤：',`${Math.min(...nightCounts)}〜${Math.max(...nightCounts)}回`,` ／ 差${Math.max(...nightCounts)-Math.min(...nightCounts)}回`));if(nightCounts.length&&Math.max(...nightCounts)-Math.min(...nightCounts)>1)box.append(ExceptionAnalysis.controls(ExceptionAnalysis.context(),{code:'nightSpread'}));const remainderStaff=activeStaff().filter(st=>st.nightRemainderPriority&&st.type!=='part'&&st.nightShiftType!=='none');if(nightCounts.length&&remainderStaff.length&&s.creationMode!=='auto'&&!AutoRosterUI.active())box.append(el('p','夜勤の端数を優先：'+remainderStaff.map(st=>`${st.name} ${Object.values(s.assignments[st.id]||{}).filter(k=>k==='night').length}回`).join('、'),'small'));box.append(statLine('この表の残業：',`合計${overtime}回`,` ／ 人数超過：延べ${surplus}人分`));if(s.creationMode!=='auto'&&!AutoRosterUI.active())box.append(overtimeCycleSummary());box.append(overtimeFairnessSummary());explanation.append(el('p','人数超過は朝・昼・夕の必要人数を超えた人数の合計です。','small'),abRatioSummary());const m=metadata();if(m?.allocation?.fixedOvertimeDistribution)box.append(el('p','職員別の残業回数を先に決めています。配置・人数不足の最少判定は、その回数を維持した場合の結果です。','small'));if((s.workSignature||'').includes('"periodBalance":true'))box.append(monthlyPlacementCounts());if(Number.isInteger(m?.allocation?.periodSevereReference))explanation.append(el('p','追加改善での最少判定は、夜勤後にできない希望休の増加を許容範囲に収めた場合の結果です。','small'));if(Number.isInteger(m?.allocation?.periodBalancePenalty))explanation.append(el('p','夜勤と残業は職員ごとに、勤務期間を2分割・3分割したときの各区間の回数差が1回以内になるよう調整します。','small'));const gap=nightGapExcessMax();if(gap!==null)explanation.append(el('p',`夜勤のない日が目安を最も超えた日数：${gap}日`,'small'));if(m?.allocation?.overtimeSpacingProfile)explanation.append(el('p','残業の仕上げでは、配分を決めた後に各人の回数を保ち、中1日の残業と7日間で3回目以降の残業を、負担の重い職員から順に減らします。','small'));if(Number.isInteger(m?.allocation?.overtimeCrowding))explanation.append(el('p','月2〜4回の残業は、最初から最後までが短期間に固まる人を優先して分散し、各回の間隔も広げます。','small'));else if(Number.isInteger(m?.allocation?.overtimeEmptyThirds))explanation.append(el('p','残業が月3回の人は、期間の序盤・中盤・終盤に1回ずつを目指し、同じ条件なら約10日おきに分散します。','small'));if(Number.isInteger(m?.allocation?.abDistributionPenalty))explanation.append(el('p',[OPTIMIZATION_POLICY,REMAINDER_POLICY,'quality-first-26'].includes(m.optimizationPolicy)?'同じ日のAとBを交換して、職員ごとの月間比率を全体に近づけます。その後、各人の月の回数を保ちながら10日間の集中を減らします。':'A・Bの仕上げでは、各人の月の回数を保ちながら連続する10日間への集中を減らします。','small'));if(m?.allocation?.staffingTargetFirst)explanation.append(el('p','朝・昼・夕の人数超過を先に減らし、同じ超過なら残業合計が少ない表を優先します。','small'));if(m?.allocation?.before&&Number.isInteger(m.allocation.overtimeReducedBy)){const delta=m.allocation.overtimeReducedBy;box.append(el('p',delta>0?`作り直す前より残業が${delta}回減りました。`:delta===0?'作り直す前と残業の合計回数は同じです。':'作り直す前より残業が増えました。','muted'));}if(['OPTIMAL','FEASIBLE','DRAFT'].includes(m?.status)&&normalProofApplies(m)&&m.allocation?.minimumOvertimeProven)box.append(el('p',`${m.historyVerification?.issues?.some(i=>i.reasons.some(r=>r!=='night_sequence'))?'前期の未入力部分を計算上のみ公休と仮定した範囲で、':historyNightWarnings().length?'入力された前期実績を前提に、':''}必須条件と公休を守り、${m.allocation.preservedCommonExtraDaysOff>0?'全員に配れている追加公休も維持し、':''}${m.allocation.fixedOvertimeDistribution!==false&&(s.workSignature||'').includes('"overtimeGapTiers":true')?'職員別の残業回数を固定したうえで、':''}${Number.isInteger(m.allocation.periodPreferenceReference)?'夜勤後の希望休の許容件数':'夜勤後にできる希望休'}と夜勤回数の公平さ${m.allocation.staffingTargetFirst?"、必要人数の超過を減らすこと":""}を優先した範囲で、残業合計が最少であることを確認しました。`,'small'));else if(['OPTIMAL','FEASIBLE','DRAFT'].includes(m?.status)&&m.optimizationPolicy===AutoHolidayPolicy.POLICY&&m.allocation?.minimumOvertimeProven)box.append(el('p',AutoRosterUI.minimumOvertimeText(m),'small'));box.append(explanation);return box;}
 // 残の1サイクル1回（3.40）：表の実際の勤務から再集計する。件数から原因を推測せず、実際の残と一致する指定を示す。
 function overtimeGapNotice(){
  if(!(schedule().workSignature||'').includes('"overtimeGapTiers":true'))return null;
@@ -1398,12 +1411,13 @@ function overtimeGapNotice(){
   if(Object.values(row).filter(v=>v==='overtime').length!==4)continue;
   for(let day=1;day<=days();day++){
    const earlier=day<=2?previous[st.id]?.at(day-3):row[day-2];
-   if(row[day]==='overtime'&&earlier==='overtime')items.push(`${st.name}：${dateLabel(day-2)}・${dateLabel(day)}`);
+   if(row[day]==='overtime'&&earlier==='overtime')items.push({id:st.id,day,text:`${st.name}：${dateLabel(day-2)}・${dateLabel(day)}`});
   }
  }
  if(!items.length)return null;
  const box=resultReport('月4回の残業で中1日の組があります','warning','配置を確認');
- for(const item of items)box.append(el('p',item));
+ const ctx=ExceptionAnalysis.context();
+ for(const item of items)box.append(el('p',item.text),ExceptionAnalysis.controls(ctx,{code:'gap',staff:ctx.ids.get(item.id),day:item.day}));
  return box;
 }
 function overtimeCycleSummary(){
@@ -1429,7 +1443,9 @@ function overtimeCycleSummary(){
  if(!found.length)return note?el('p','残の1サイクル1回：入力範囲で超過なし'+note,'small danger'):el('p','残の1サイクル1回：守れています','small ok-line');
  const total=found.reduce((t,c)=>t+c.count,0);
  const describe=c=>`${c.name} ${short(c.start)}〜${short(c.end)}${c.details.length?'（'+c.details.join('、')+'）':''}`;
- return el('p',`残の1サイクル1回：2回目が${total}件（${found.map(describe).join('、')}）${note}`,note?'small danger':'small');
+ const summary=el('div');
+ summary.append(el('p',`残の1サイクル1回：2回目が${total}件（${found.map(describe).join('、')}）${note}`,note?'small danger':'small'),ExceptionAnalysis.controls(ExceptionAnalysis.context(),{code:'cycle'}));
+ return summary;
 }
 // 保存時の条件でも手直しした最新の表でも、公休の実際のまとまりから再集計する。
 function consecutiveRestSummary(){
@@ -1512,7 +1528,7 @@ const counts=Array.from({length:n},(_,i)=>countsAt(i+1));
 // 人数欄も勤務の日付にそろえ、右端の個人集計の下は空欄にする。
 function countRow(label,cls='count-row'){const row=el('tr',undefined,cls),name=el('th','','name');name.setAttribute('aria-label',label+'の人数');row.append(name);return row;}
 function appendCountRow(row){const blank=el('td','','total');blank.colSpan=summaryColumns.length;blank.setAttribute('aria-hidden','true');row.append(blank);table.append(row);}
-['朝7:00','昼10:00','夕17:45'].forEach((label,i)=>{const row=countRow(label,i?'count-row':'count-row first');for(let d=1;d<=n;d++){const c=counts[d-1][i],need=needs[d-1][i],normal=needsAt(d)[i],td=weekendCell(el('td',String(c),c<need?'short':c<normal?'relaxed':''),d);td.setAttribute('aria-label',`${dateLabel(d)} ${label}：${c}人${c<need?'（人数不足）':c<normal?'（日曜の人数緩和）':''}`);row.append(td);}appendCountRow(row);});
+['朝7:00','昼10:00','夕17:45'].forEach((label,i)=>{const row=countRow(label,i?'count-row':'count-row first');for(let d=1;d<=n;d++){const c=counts[d-1][i],need=needs[d-1][i],normal=needsAt(d)[i],td=weekendCell(el('td',String(c),c<need?'short':c<normal?'relaxed':c>normal?'surplus':''),d);td.setAttribute('aria-label',`${dateLabel(d)} ${label}：${c}人${c<need?'（人数不足）':c<normal?'（日曜の人数緩和）':c>normal?'（人数超過）':''}`);row.append(td);}appendCountRow(row);});
 const nightRow=countRow('夜勤');for(let d=1;d<=n;d++){const count=activeStaff().filter(st=>schedule().assignments[st.id]?.[d]==='night').length,cell=weekendCell(el('td',String(count),count!==1?'short':''),d);cell.setAttribute('aria-label',`${dateLabel(d)} 夜勤：${count}人${count===0?'、未配置':count>1?'（人数超過）':''}`);nightRow.append(cell);}appendCountRow(nightRow);sc.append(table);
 // 詳細な報告がない横表示・印刷にも、希望休の配置の注意を残す。
 const pref=displayedNightPreferences(meta),notices=el('div',undefined,'month-notices');
@@ -1525,6 +1541,7 @@ if(landscape){
  if(meta?.status==='INVALID'){const box=resultReport('条件に合わない勤務があります。使用前に修正が必要です','error','要修正'),reported=new Set(visibleRuleExceptions(meta).map(reportIssueKey)),items=(meta.validationErrors||[]).filter(e=>!reported.has(reportIssueKey(e)));if(meta.unverified)box.append(el('p',completeCurrentTable()?UNCHECKED_TABLE:INCOMPLETE_TABLE));if(items.length){const list=el('ul');for(const e of items)list.append(el('li',errorsText([e],exMap)));box.append(list);}notices.append(box);}
  if(meta?.status==='DRAFT')notices.append(shortfallPanel(meta));
  const exceptions=exceptionPanel(meta,{landscape:true});if(exceptions)notices.append(exceptions);
+ const surplus=ExceptionAnalysis.surplusPanel();if(surplus)notices.append(surplus);
 }
 if(!reportsShown||landscape){const boundary=historyVerificationPanel(meta);if(boundary)notices.append(boundary);}
 if(!reportsShown){
@@ -1830,7 +1847,7 @@ d.append(lab,helpDetails('固定・夜勤と次期への引き継ぎ','固定は
  },'secondary wide'));
  if(returnToTable)closeGuard=()=>{returnToTable();return false;};
 }
-async function api(payload,timeoutMs=85000){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);if(state.busy)state.activeRequest=controller;try{const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});let v;try{v=await r.json();}catch(e){throw Error('計算サービスに接続できませんでした。もう一度お試しください。');}if(!r.ok)throw Error(v.error||'計算を完了できませんでした。');return v;}catch(e){if(e.name==='AbortError')throw Error('通信が時間切れになりました。もう一度お試しください。');throw e;}finally{if(state.activeRequest===controller)state.activeRequest=null;clearTimeout(timeout);}}
+async function api(payload,timeoutMs=85000,controller=new AbortController()){const timeout=setTimeout(()=>controller.abort(),timeoutMs);if(state.busy)state.activeRequest=controller;try{const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});let v;try{v=await r.json();}catch(e){throw Error('計算サービスに接続できませんでした。もう一度お試しください。');}if(!r.ok)throw Error(v.error||'計算を完了できませんでした。');return v;}catch(e){if(e.name==='AbortError')throw Error('通信が時間切れになりました。もう一度お試しください。');throw e;}finally{if(state.activeRequest===controller)state.activeRequest=null;clearTimeout(timeout);}}
 function busy(on){state.busy=on;if(on){clearTimeout(tableCheckTimer);tableCheck=null;state.progressStart=Date.now();timer=setInterval(()=>{if($('elapsed'))$('elapsed').textContent=`${Math.floor((Date.now()-state.progressStart)/1000)}秒 経過`;},1000);}else{clearInterval(timer);for(const e of document.querySelectorAll('button,input,select'))e.disabled=false;}render();}
 // 応答を待たずに操作を戻し、後から届いた結果や続きの計算を採用しない。
 function cancelGeneration(){if(!state.busy)return;const remote=!!state.backgroundJob;BackgroundJob.cancel(state.backgroundJob);state.backgroundJob=null;state.generation=(state.generation||0)+1;state.activeRequest?.abort();state.activeRequest=null;state.progressStage=null;state.error=hasTable()?'作成を中止しました。元の表は残っています。':'作成を中止しました。';if(remote)state.error+='通信状況によってはサーバーで計算が続く場合があります。';busy(false);showCreationSection('notice');}

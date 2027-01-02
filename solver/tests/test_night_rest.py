@@ -6,11 +6,11 @@ from solver.validator import validate
 from solver.service import dispatch
 
 
-def roomy_fixture():
+def roomy_fixture(count=16):
     return {'year':2026,'month':2,'maxExtraOffSpread':1,'staff':[
         {'id':f's{i}','type':'full','monthlyDaysOff':9,'nightShiftType':'all',
-         'canOvertime':True,'maxConsecutive':5} for i in range(16)
-    ],'history':{f's{i}':['off']*7 for i in range(16)}}
+         'canOvertime':True,'maxConsecutive':5} for i in range(count)
+    ],'history':{f's{i}':['off']*7 for i in range(count)}}
 
 
 class NightRestTests(unittest.TestCase):
@@ -41,6 +41,7 @@ class NightRestTests(unittest.TestCase):
         p=roomy_fixture();p['history']['s0'][-1]='night'
         r=solve(p,seconds=10,optimize=False)
         self.assertIn(r['status'],('FEASIBLE','OPTIMAL'))
+        self.assertEqual(r['verificationScope'], 'WITH_HISTORY')
         self.assertEqual([r['assignments']['s0'][str(d)] for d in (1,2)],['nightOff','off'])
         self.assertEqual(validate(p,r['assignments']),[])
 
@@ -63,6 +64,7 @@ class NightRestTests(unittest.TestCase):
         self.assertTrue(any(e['code']=='night_rest' and e['day']==1 for e in validate(p,a)))
 
     def test_carry_forward_includes_recovery_holiday(self):
+        self.assertEqual(self.result['carryForward']['s0']['history'][-1], 'night')
         self.assertEqual(self.result['carryForward']['s0']['nextDay'],'nightOff')
         self.assertEqual(self.result['carryForward']['s0']['nextDays'],['nightOff','off'])
         self.assertEqual(self.result['carryForward']['s1']['nextDay'],'off')

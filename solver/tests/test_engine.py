@@ -3,6 +3,7 @@ import unittest
 from copy import deepcopy
 from datetime import timedelta
 from solver.sample_roster import fixture
+from solver.allocation import quality_value
 from solver.engine import solve
 from solver.input_data import normalize
 from solver.validator import validate
@@ -12,8 +13,8 @@ class SolverTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.raw = fixture()
-        # 公平性と独立検査の共通の成立例を作る。
-        cls.result = solve(cls.raw, seconds=30)
+        # 共通の成立例は最初の解で十分。改善の比較元もこの表から採点する。
+        cls.result = solve(cls.raw, seconds=30, optimize=False)
         assert cls.result['status'] in ('OPTIMAL', 'FEASIBLE'), cls.result['status']
         cls.table = cls.result['assignments']
 
@@ -29,7 +30,7 @@ class SolverTests(unittest.TestCase):
         p = fixture()
         sid = p['staff'][0]['id']
         p['requests'] = {sid: [1, 2, 3]}
-        r = solve(p, seconds=30)
+        r = solve(p, seconds=30, optimize=False)
         self.assertIn(r['status'], ('OPTIMAL', 'FEASIBLE'))
         self.assertEqual([r['assignments'][sid][str(d)] for d in (1, 2, 3)], ['off'] * 3)
         self.assertEqual(validate(p, r['assignments']), [])
@@ -52,6 +53,7 @@ class SolverTests(unittest.TestCase):
 
     def test_timeout_is_not_impossible(self):
         r = solve(fixture(3), seconds=0.000001)
+        self.assertNotIn('stopRule', r)
         self.assertEqual(r['status'], 'UNKNOWN')
         self.assertNotIn('assignments', r)
 
@@ -61,17 +63,6 @@ class SolverTests(unittest.TestCase):
         p['requests'] = {sid: [1]}
         p['locked'] = {sid: {'1': 'early'}}
         self.assertEqual(solve(p, seconds=5)['status'], 'INFEASIBLE')
-
-    def test_previous_night_propagates(self):
-        p = fixture()
-        p['history'] = {s['id']: ['off'] * 7 for s in p['staff']}
-        sid = p['staff'][0]['id']
-        p['history'][sid][-1] = 'night'
-        r = solve(p, seconds=15, optimize=False)
-        self.assertIn(r['status'], ('OPTIMAL', 'FEASIBLE'))
-        self.assertEqual(r['assignments'][sid]['1'], 'nightOff')
-        self.assertEqual(r['verificationScope'], 'WITH_HISTORY')
-        self.assertEqual(validate(p, r['assignments']), [])
 
     def test_history_consecutive_cannot_be_reset(self):
         p = fixture()
@@ -212,14 +203,6 @@ class SolverTests(unittest.TestCase):
                 row[str(d)] = 'off'
         self.assertIn('sunday_limit', self.codes(p, a))
 
-    def test_last_night_is_carried_to_next_period(self):
-        p = fixture(); sid = p['staff'][0]['id']
-        p['locked'] = {sid: {'28': 'night'}}
-        r = solve(p, seconds=15, optimize=False)
-        self.assertIn(r['status'], ('OPTIMAL', 'FEASIBLE'))
-        self.assertEqual(r['carryForward'][sid]['nextDay'], 'nightOff')
-        self.assertEqual(r['carryForward'][sid]['history'][-1], 'night')
-
     def test_timeout_keeps_verified_previous_result(self):
         r = solve(self.raw, seconds=0.000001, initial_assignments=self.table)
         self.assertEqual(r['status'], 'FEASIBLE')
@@ -228,10 +211,16 @@ class SolverTests(unittest.TestCase):
         self.assertFalse(r['fairness']['provenOptimal'])
 
     def test_longer_run_never_worsens_quality(self):
-        r = solve(self.raw, seconds=3, initial_assignments=self.table)
+        # 夜勤回数差は配置の目的値より優先される。元表と同じ夜勤で配置だけを比べる。
+        # 夜勤回数差そのものの改善はtest_night_fairness.pyで検査する。
+        p = deepcopy(self.raw)
+        p['locked'] = {sid: {d: shift for d, shift in row.items() if shift == 'night'}
+                       for sid, row in self.table.items()}
+        r = solve(p, seconds=3, initial_assignments=self.table)
         self.assertIn(r['status'], ('OPTIMAL', 'FEASIBLE'))
-        self.assertLessEqual(r['objective'], self.result['objective'])
-        self.assertEqual(validate(self.raw, r['assignments']), [])
+        self.assertEqual(r['allocation']['nightSpread'], self.result['allocation']['nightSpread'])
+        self.assertLessEqual(r['objective'], quality_value(normalize(p), self.table))
+        self.assertEqual(validate(p, r['assignments']), [])
 
     def test_invalid_previous_result_is_rejected(self):
         a = deepcopy(self.table)

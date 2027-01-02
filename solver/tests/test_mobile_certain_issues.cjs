@@ -70,6 +70,8 @@ const issues=h=>h.get('certainIssues(inputData())');
  const draft=start();
  draft.eval("schedule().requests.u1=[5];data.staff[0].canOvertime=true;schedule().assignments=fullMonth({...Object.fromEntries(data.staff.map(st=>[st.id,{}])),u0:{1:'off'}},days());schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'DRAFT',optimizationPolicy:OPTIMIZATION_POLICY,overtimeRetry:{attempts:1,accepted:false},unmetConditions:[{code:'coverage',day:5,time:600,actual:2,required:3}]};render()");
  assert(draft.nodes.view.text.includes('残業の仮回数を入れ替えても'));
+ draft.eval("delete schedule().meta.overtimeRetry;schedule().meta.allocation={fixedOvertimeDistribution:false};render()");
+ assert(!draft.nodes.view.text.includes('今回の残業の仮配分'));
  assert(draft.nodes.view.text.includes('人数不足が残る下書き'));
  await draft.click('2月20日（金）の必要人数を確認','view');
  assert.equal(draft.nodes['dialog-body'].all('select')[0].value,'5');

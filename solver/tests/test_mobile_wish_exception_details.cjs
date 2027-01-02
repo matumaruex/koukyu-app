@@ -7,13 +7,15 @@ h.eval(`Object.assign(schedule(),{assignments:{worker:{1:'early',2:'early',3:'ea
 const error={staff:'s0',code:'consecutive',actual:4,day:4,limit:3};
 h.ctx.issue=error;
 const panel=()=>h.eval("exceptionPanel({ruleExceptions:[issue]})").text;
-assert(panel().includes('10月17日（土） 希望勤務'));
+assert(!panel().includes('希望勤務'));
+assert(panel().includes('詳しく調べる'));
 assert(panel().includes('未確認'));
 assert(!panel().includes('10月23日'));
 h.eval("schedule().shiftRequests.worker={1:'early',2:'early',3:'early',4:'early'}");
-assert(panel().includes('この例外が確定'));
+assert(!panel().includes('この例外が確定'));
 h.eval("schedule().shiftRequests.worker={}");
-assert(panel().includes('希望入力は見つかりません'));
+assert(!panel().includes('希望入力は見つかりません'));
+assert.equal(h.calls.length,0);
 h.ctx.groups=Array.from({length:14},(_,i)=>'診断条件'+(i+1));
 const failed=h.eval("failurePanel({title:'不成立',notes:[],items:solverIssues(groups,{}).items})");
 assert(failed.all('details').some(d=>d.text.includes('残り6件を表示')&&d.text.includes('診断条件14')));

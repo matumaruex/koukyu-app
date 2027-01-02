@@ -98,7 +98,8 @@ class DayShiftTypeTests(unittest.TestCase):
 
     def test_staffing_shortfalls_never_relax_day_shift_eligibility(self):
         for mode, needs, expected_shortfall in [('early', [0,0,2], 28), ('late', [2,0,0], 29)]:
-            p = roomy_fixture()
+            # 必要なのは夜勤を交代できる人数と、片側の日勤制限だけ。
+            p = roomy_fixture(4)
             p.update(requiredStaff=needs, maxReducedSundays=0)
             for st in p['staff']:
                 st.update(dayShiftType=mode, canOvertime=False)

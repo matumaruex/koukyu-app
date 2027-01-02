@@ -4,6 +4,7 @@ from . import overtime_retry
 from .period_balance import severe_staff
 from .engine import SEARCH_WORKERS, solve
 from .input_data import OVERTIME_MONTHLY_LIMIT, normalize, overtime_profile
+from .overtime_preference import active as preference_active
 from .validator import fixed_gap_conflicts, fixed_overtime_gaps, validate
 from .night_preferences import report
 from .night_distribution import report as distribution_report
@@ -40,6 +41,9 @@ def dispatch(payload, *, _deadline=None):
             raise ValueError('公休おまかせは終了しました。通常の公休表をご利用ください。')
         if 'manualOverrides' in payload and payload.get('action') != 'validate':
             raise ValueError('手直しの例外は完成表の確認でのみ指定できます。')
+        if payload.get('action') == 'inspect':
+            from .exception_analysis import inspect_issue
+            return inspect_issue(payload, p, _deadline)
         if payload.get('action') == 'adjust':
             from .adjustment import adjust
             return adjust(payload, _deadline=_deadline)
@@ -120,12 +124,18 @@ def dispatch(payload, *, _deadline=None):
         rule['_workers'] = SEARCH_WORKERS if _deadline is None else 4
         eligible = [st for st in p['staff'] if st['type'] != 'part' and st['canOvertime']]
         minimum_four = [st['id'] for st in eligible if needs_four_overtimes(p, st)]
+        # 多めの希望があるときは、勤務日と配分を同じモデルで決める。
+        # 保存表は比較元にだけ使い、旧版の仮固定内の証明は引き継がない。
+        redistribute = quality_first and preference_active(p) and 'plannedOvertime' not in raw
         planned = (resume or {}).get('plannedOvertime')
-        if planned is None:
+        if redistribute and planned is not None:
+            planned = None
+            rule.pop('resume', None)
+        elif not redistribute and planned is None:
             rule.pop('resume', None)
         if planned is not None and set(planned) != {st['id'] for st in eligible}:
             return {'status': 'INVALID_INPUT', 'errors': ['途中再開する残業配分が職員と一致しません。']}
-        if planned is None:
+        if not redistribute and planned is None:
             baseline = initial
             if baseline is None and any(st.get('overtimeExact') is None for st in eligible):
                 # 必ず中1日になる人の下限だけ先に反映し、他の人と一緒に配分を決める。
@@ -145,7 +155,8 @@ def dispatch(payload, *, _deadline=None):
             planned = {st['id']: st['overtimeExact'] if st.get('overtimeExact') is not None else
                        list(baseline[st['id']].values()).count('overtime') for st in eligible}
             initial = baseline
-        raw = dict(raw, plannedOvertime=planned)
+        if planned is not None:
+            raw = dict(raw, plannedOvertime=planned)
         if initial is not None and any(e['code'].startswith('overtime_gap_') or e['code'] == 'overtime_count'
                                        for e in validate(raw, initial)):
             initial = None
@@ -175,9 +186,9 @@ def dispatch(payload, *, _deadline=None):
     elif 'periodPreferenceReference' in raw:
         raw = {key: value for key, value in raw.items() if key != 'periodPreferenceReference'}
         p.pop('periodPreferenceReference', None)
-    if new_creation and planned is not None:
+    if new_creation and p['overtimeGapTiers']:
         rule['_new_creation'] = True
-        if len(set(planned.values())) > 1:
+        if planned is not None and len(set(planned.values())) > 1:
             rule['_pause_after_conditions'] = lambda rows: overtime_retry.alternatives(p, planned, validate(raw, rows))
     result = solve(raw, seconds=seconds, seed=seed, initial_assignments=initial, allow_staffing_shortfall=allow_shortfall, allow_night_shortfall=allow_night_shortfall, allow_rule_exceptions=allow_exceptions, **rule)
     if '_pause_after_conditions' in rule and result.get('status') == 'DRAFT' and result.get('daytimeShortfallTotal'):
@@ -199,9 +210,12 @@ def dispatch(payload, *, _deadline=None):
         if diagnostic_seconds > .01:
             result['diagnosis'] = solve(raw, seconds=diagnostic_seconds, seed=seed, allow_staffing_shortfall=True,
                                         allow_rule_exceptions=allow_exceptions, relax_wishes=True, _deadline=_deadline)
-    if planned is not None:
-        if minimum_four and result.get('assignments') and 'allocation' in result:
+    if p['overtimeGapTiers'] and minimum_four:
+        if result.get('assignments') and 'allocation' in result:
             result['allocation']['overtimeGapMinimumStaff'] = minimum_four
+        elif result['status'] == 'INFEASIBLE':
+            result['overtimeGapMinimumStaff'] = minimum_four
+    if planned is not None:
         continuation = (result.get('search') or {}).get('resume')
         if continuation is not None:
             continuation['plannedOvertime'] = planned

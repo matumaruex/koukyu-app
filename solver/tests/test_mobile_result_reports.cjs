@@ -22,7 +22,8 @@ assert(attention);assert(summary);const fold=roster.children.find(e=>e.tagName==
 assert.equal(attention.children[0].text,'確認すること');
 assert(attention.children[1].text.includes('不足あり'));
 assert(attention.children[2].text.includes('連勤・連休・夜勤の端数・日勤の種類の例外：1件'));
-assert(attention.children[3].text.includes('夜勤後にできなかった希望休：1件（希望休は守っています）'));
+assert(attention.children[3].text.includes('人数超過の例外：6件'));
+assert(attention.children[4].text.includes('夜勤後にできなかった希望休：1件（希望休は守っています）'));
 assert.equal(attention.text.split('4連勤目').length-1,1);
 assert(!attention.children[1].text.includes('連勤'));
 assert(attention.children[1].text.includes('人数が不足する時間帯：1か所'));
@@ -51,7 +52,7 @@ assert(archived.text.includes('夜勤後にできなかった希望休'));assert
 assert.equal(saved.calls.length,0);
 
 // 問題がない表に注意欄を出さず、編集時の必須違反は要修正として表示する。
-const clean=start();clean.eval("schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature,boundaryComplete:true};render()");
+const clean=start();clean.eval("schedule().dailyRequiredStaff={1:[1,1,1],2:[2,1,1]};schedule().workSignature=inputData().signature;schedule().meta={tableSignature:JSON.stringify(schedule().assignments),status:'VALID',signature:inputData().signature,boundaryComplete:true};render()");
 assert(!node(clean.nodes.view,'result-attention'));assert(node(clean.nodes.view,'result-info'));
 clean.eval("schedule().meta={status:'INVALID',signature:inputData().signature,validationErrors:[{code:'request',staff:'s0',day:1}]};render()");
 const invalid=node(clean.nodes.view,'result-attention').children[1];assert(invalid.text.includes('要修正'));assert.equal(invalid.attributes.role,'alert');

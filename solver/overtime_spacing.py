@@ -26,12 +26,17 @@ def gap_terms(model, history, flags, count, require):
     for i in range(4, len(extended)):
         pair = extended[i] + extended[i - 2]
         require(pair + extended[i - 4] <= 2, 'chain', '中1日の残業3連続は禁止')
-        if count <= 3:
+        if count is not None and count <= 3:
             require(pair <= 1, 'gap', '月3回以下の残業は中2日以上')
         else:
             close = model.new_bool_var('')
             model.add_max_equality(close, [0, pair - 1])
             close_pairs.append(close)
+    if count is None:
+        # 中1日が1組でもあれば、今期の残業が4回以上になる配分だけを許す。
+        any_close = model.new_bool_var('')
+        model.add_max_equality(any_close, close_pairs)
+        require(sum(flags) >= 4 * any_close, 'gap', '月3回以下の残業は中2日以上')
     return close_pairs
 
 
