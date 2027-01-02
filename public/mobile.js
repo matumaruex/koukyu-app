@@ -807,7 +807,7 @@ function gapMinimumNote(ids,map){
  const staff=activeStaff(),names=ids.map(id=>staff.find(st=>st.id===map[id])?.name).filter(Boolean);
  return names.length?names.join('、')+'は中1日の残業が決まっているため、月4回以上が必要です。ほかの日にも残業を入れられるか確認してください。':'';
 }
-function fixedGapIssues(conflicts,map){
+function fixedGapIssues(conflicts,map,adjustments){
  if(!conflicts?.length)return null;
  const items=conflicts.map(({staff,count,days})=>{
   const name=activeStaff().find(st=>st.id===map[staff])?.name||staff;
@@ -817,7 +817,7 @@ function fixedGapIssues(conflicts,map){
    if(day<=0)kinds.push('前期の残業実績');
    if(s.shiftRequests?.[id]?.[day]==='overtime')kinds.push('残業希望');
    if(s.locked?.[id]?.[day]==='overtime')kinds.push('残業の固定');
-   if(s.adjustments?.[id]?.[day]==='overtime')kinds.push('調整指定');
+   if(adjustments?.[staff]?.[day]==='overtime')kinds.push('調整指定');
    return dateLabel(day)+' '+(kinds.join('・')||'残業');
   });
   return `${name}（月${count}回の配分）：${days.map(dateLabel).join('・')}の残業が中1日で${days.length}回続きます。内訳：${sources.join('、')}。`;
@@ -1849,6 +1849,9 @@ if(!resumed&&BackgroundJob.load()){state.error='前の作成結果を再取得�
 ensureWorkSnapshot();persistWork();if(storageBlocked)return;if(!activeStaff().length){state.error='今期に入れる職員を1人以上オンにしてください。';render();return;}
 const s=schedule(),payload=clone(inputData()),improve=mode==='improve'||mode===60,initial=improve&&!workChanged()&&(ready()||metadata()?.status==='DRAFT')?toRemote(s.assignments,payload.map):undefined,generation=state.generation=(state.generation||0)+1;
 const previous=hasTable(),sourceTable=JSON.stringify(s.assignments);
+// 受け取りまでは元の署名で変更を検知。旧版で開始した計算は当時の指定を維持する。
+const resetAdjustments=resumed?resumed.resetAdjustments===true:mode==='new'&&!!(s.adjustments||s.adjustmentDraft);
+if(resetAdjustments)delete payload.p.adjustments;
 if(!resumed&&mode==='new'){
  const conflicts=nightConflicts(payload);
  if(conflicts.length){
@@ -1859,7 +1862,7 @@ if(!resumed&&mode==='new'){
 }
 // 新しい期間の最初の作成だけ。配布済みか判別できない作業表・控えには広い交換を使わない。
 // 勤務条件ではなくこの依頼だけの許可。署名、旧控え、次の入力には残さない。
-if(mode==='new'&&!resumed&&!previous&&!s.previous&&!payload.p.adjustments&&
+if(mode==='new'&&!resumed&&!previous&&!s.previous&&!resetAdjustments&&!payload.p.adjustments&&
    !data.savedTables.some(t=>t.period===key()))payload.p.firstUnsharedRoster=true;
 if(initial){
  const allocation=metadata()?.allocation;
@@ -1882,7 +1885,7 @@ if(['localhost','127.0.0.1','::1'].includes(window.location?.hostname)){
   return result;
  },nextSeed:()=>state.draftSeed=(state.draftSeed||0)%1000+1,isCurrent:current,onImprove:()=>{state.progressStage='作成した表をもとに追加改善しています。';render();},onExtend:r=>{state.progressStage=progressText(r,r);render();}});
 }else{
- const job=resumed||await BackgroundJob.start({mode:'normal',input:payload.p,initialAssignments:initial},{mode:'normal',period:key(),signature:payload.signature,tableSignature:JSON.stringify(s.assignments),startOvertime},current);
+ const job=resumed||await BackgroundJob.start({mode:'normal',input:payload.p,initialAssignments:initial},{mode:'normal',period:key(),signature:payload.signature,tableSignature:JSON.stringify(s.assignments),startOvertime,resetAdjustments},current);
  if(!current()){BackgroundJob.cancel(job);return;}state.backgroundJob=job;
  state.progressStage='作成IDを保存しました。計算の開始を確認しています。';render();
  run=await BackgroundJob.wait(job,{isCurrent:current,onWait:(offline,stage)=>{const label={conditions:'人数と夜勤',overtime:'必要人数の超過と残業の合計',overtime_fairness:'残業回数の公平さ',placement:'配置のバランス'}[stage];state.progressStage=offline?'通信を再確認しています。':stage==='starting'?'計算の開始を確認しています。':(stage==='improvement'?'作成した表をもとに追加改善しています。':label?'いまは'+label+'を調整中です。':'作成中です。')+'画面を離れても作成を続けます。';render();}});
@@ -1919,13 +1922,26 @@ if(run.best&&(initial||resumed?.startOvertime!=null)){
 if(run.best){
  const rows=fromRemote(r.assignments,payload.map);
  const {assignments,carryForward,...meta}=r;
+ const prior=resetAdjustments?clone(s):null;
+ if(resetAdjustments){
+  delete s.adjustments;delete s.adjustmentDraft;
+  payload.signature=inputData().signature;
+ }
  const nextMeta={...meta,seconds:run.seconds,timing:{...r.timing,mode:'complete',maxSeconds:CreationWorkflow.MAX_SECONDS*(run.automaticImprovement?2:1)},workflow:{rounds:run.rounds,automaticExtended:run.rounds.length>1,done:run.done},signature:payload.signature,tableSignature:JSON.stringify(rows)};
  RosterStorage.clearResult(s);
  s.assignments=rows;s.workSignature=payload.signature;s.adjustmentOrigin=payload.signature;s.meta=nextMeta;
- {const allocation={...(s.meta.allocation||{})};delete allocation.before;delete allocation.overtimeReducedBy;if(startOvertime!==null&&Number.isInteger(allocation.overtimeTotal)){allocation.before={overtimeTotal:startOvertime};allocation.overtimeReducedBy=startOvertime-allocation.overtimeTotal;}s.meta.allocation=allocation;}state.receivedJob=state.backgroundJob;if(run.error)state.error='追加計算を完了できなかったため、確認済みの表を表示しています。';}
+ {const allocation={...(s.meta.allocation||{})};delete allocation.before;delete allocation.overtimeReducedBy;if(startOvertime!==null&&Number.isInteger(allocation.overtimeTotal)){allocation.before={overtimeTotal:startOvertime};allocation.overtimeReducedBy=startOvertime-allocation.overtimeTotal;}s.meta.allocation=allocation;}
+ if(prior){
+  ensureWorkSnapshot();
+  if(!persistOpenedTable()){
+   for(const k of Object.keys(s))delete s[k];
+   Object.assign(s,prior);state.backgroundJob=null;return;
+  }
+ }
+ state.receivedJob=state.backgroundJob;if(run.error)state.error='追加計算を完了できなかったため、確認済みの表を表示しています。';}
 else if(previous&&(run.error||r?.status==='UNKNOWN')){state.error='計算を完了できなかったため、元の表を保持しました。';}
 else if(run.error)state.error=typeof run.error==='string'?run.error:run.error.message;
-else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConflicts,payload.map),diagnosisIssues(r.diagnosis,payload.map)].filter(Boolean);
+else if(r?.status==='INFEASIBLE'){const reports=[fixedGapIssues(r.fixedGapConflicts,payload.map,payload.p.adjustments),diagnosisIssues(r.diagnosis,payload.map)].filter(Boolean);
  const issues=certainIssues(payload);
  if(r.conflictGroups?.length||(!reports.length&&!issues.conflicts.length))reports.push(solverIssues(r.conflictGroups||[],payload.map));
  const [first={items:[]},...additional]=reports;

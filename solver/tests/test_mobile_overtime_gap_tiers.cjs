@@ -36,6 +36,7 @@ assert(reason.includes('月4回以上が必要')&&reason.includes('職員甲（5
 h.eval('delete schedule().meta.allocation.overtimeGapMinimumStaff');
 assert(!h.eval('overtimeFairnessSummary()').text.includes('月4回以上が必要'));
 h.eval("schedule().adjustments={s0:{2:'overtime'}}");
-assert(h.get("fixedGapIssues([{staff:'s0', count:3, days:[0,2]}],{s0:'s0'})").items[0].includes('調整指定'));
+assert(h.get("fixedGapIssues([{staff:'s0', count:3, days:[0,2]}],{s0:'s0'},schedule().adjustments)").items[0].includes('調整指定'));
+assert(!h.get("fixedGapIssues([{staff:'s0', count:3, days:[0,2]}],{s0:'s0'})").items[0].includes('調整指定'));
 assert(h.get("gapMinimumNote(['s0'],{s0:'s0'})").includes('職員甲は中1日の残業が決まっているため、月4回以上が必要'));
 assert.equal(h.get("gapMinimumNote(undefined,{s0:'s0'})"),'');
