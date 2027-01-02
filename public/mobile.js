@@ -2293,6 +2293,9 @@ function showAdjustmentCandidate(c,expanded=false){
  const d=modal(expanded?'未配布の別案を確認':'調整候補を確認'),r=expanded?c.wider:c.result;
  d.classList.add('adjustment-dialog');$('dialog').scrollTop=0;
  const name=id=>data.staff.find(st=>st.id===c.payload.map[id])?.name||'職員';
+ // 土日の回数は調整候補の比較画面だけで非表示にする。候補の選定には影響させない。
+ const visible=e=>!['土日出勤','土日の夜勤','土日の残業'].includes(e.label);
+ const changes=(r.personalChanges||[]).filter(visible);
  const change=e=>name(e.staff)+'　'+e.label+'：'+e.before+' → '+e.after;
  // 同じ人の複数の変化は最初の一つを見せ、残りをまとめて開けるようにする。
  function impact(parent,items,title){
@@ -2311,7 +2314,7 @@ function showAdjustmentCandidate(c,expanded=false){
  d.append(el('strong',adjustmentSize(r)+'を変更'),el('p','指定 '+specified+'マス ＋ 自動調整 '+(r.changeCount-specified)+'マス','small'));
  d.append(el('p',expanded?'変更を増やし、負担を減らす案です。':r.minimumChangesProven?'今回の条件で変更マス数は最少です。':'条件を満たす候補です。変更マス数が最少かは未確認です。','muted'));
  const warnings=el('div',undefined,'adjustment-warnings');warnings.append(el('h3','元の表より悪くなる点'));
- impact(warnings,r.personalChanges?.filter(e=>e.worse)||[],'ほかに悪くなる点');
+ impact(warnings,changes.filter(e=>e.worse),'ほかに悪くなる点');
  d.append(warnings);
  const night=nightPreferencePanel(r);if(night.children.length)d.append(night);
  if(r.retainedExceptions?.length)d.append(banner('元の表から許容した例外：'+r.retainedExceptions.map(e=>exceptionText(e,c.payload.map)).join('／')));
@@ -2325,10 +2328,10 @@ function showAdjustmentCandidate(c,expanded=false){
  }
  if(c.wider){
   d.append(el('h3','変更を抑えた案 → 未配布の別案'),el('p',adjustmentSize(c.result)+' → '+adjustmentSize(c.wider)));
-  impact(d,c.wider.vsMinimum.filter(e=>e.better),'ほかに良くなる点');
+  impact(d,c.wider.vsMinimum.filter(e=>e.better&&visible(e)),'ほかに良くなる点');
   d.append(button(expanded?'変更を抑えた案に戻る':'別案の変更を見る',()=>showAdjustmentCandidate(c,!expanded),'secondary wide'));
  }
- const other=r.personalChanges?.filter(e=>!e.worse)||[];
+ const other=changes.filter(e=>!e.worse);
  if(other.length){
   const more=el('details');more.append(el('summary','ほかの変化（'+other.length+'件）'));
   for(const e of other)more.append(el('p',change(e)));
